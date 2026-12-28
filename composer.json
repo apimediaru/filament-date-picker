@@ -1,0 +1,54 @@
+{
+    "name": "apimediaru/filament-date-picker",
+    "description": "Date, time and date-time fields for Filament with keyboard input, calendar shortcuts and touch-friendly time wheels.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "filament/forms": "^5.12.7"
+    },
+    "require-dev": {
+        "filament/filament": "^5.12.7",
+        "orchestra/testbench": "^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "ApiMedia\\FilamentDatePicker\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "ApiMedia\\FilamentDatePicker\\Workbench\\": "workbench/app/",
+            "ApiMedia\\FilamentDatePicker\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": [
+            "@php vendor/bin/testbench package:discover --quiet @no_additional_args",
+            "phpunit"
+        ],
+        "workbench:build": [
+            "@php workbench/setup.php",
+            "testbench workbench:sync-skeleton",
+            "testbench workbench:build"
+        ],
+        "workbench:serve": [
+            "Composer\\Config::disableProcessTimeout",
+            "testbench serve"
+        ]
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "ApiMedia\\FilamentDatePicker\\DatePickerServiceProvider"
+            ]
+        }
+    },
+    "keywords": [
+        "filament",
+        "laravel",
+        "date-picker",
+        "time-picker",
+        "datetime"
+    ]
+}

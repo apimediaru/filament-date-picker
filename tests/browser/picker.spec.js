@@ -1,0 +1,195 @@
+const { test, expect } = require('playwright/test')
+
+test.use({
+    baseURL: process.env.BASE_URL || 'http://127.0.0.1:8000',
+    timezoneId: 'Europe/Helsinki',
+    locale: 'ru-RU',
+})
+
+const button = (root, name) => root.getByRole('button', { name, exact: true })
+const input = (page, id) => page.locator('input[id$=".' + id + '"]')
+const field = (page, id) => page.locator('.fi-date-editor').filter({ has: input(page, id) })
+
+async function type(page, id, digits) {
+    const editor = input(page, id)
+    await editor.click()
+    await editor.pressSequentially(digits)
+    await editor.press('Tab')
+}
+
+test.beforeEach(async ({ page }) => {
+    await page.goto('/examples')
+    // Wait for Alpine's lazy-loaded editor before sending the first key.
+    await expect(button(field(page, 'favorite'), 'Открыть календарь')).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('calendar navigates months and years, then selects an adjacent day', async ({ page }) => {
+    await type(page, 'favorite', '15012027')
+    await expect(input(page, 'favorite')).toHaveValue('15.01.2027')
+    const picker = field(page, 'favorite')
+    await button(picker, 'Открыть календарь').click()
+    await expect(picker.getByRole('gridcell')).toHaveCount(42)
+    await picker.getByRole('button', { name: /Выбрать месяц/ }).click()
+    await button(picker, 'Выбрать год, 2027').click()
+    await button(picker, '2028').click()
+    await button(picker, 'февраль 2028').click()
+    await picker.locator('[data-date="2028-03-01"]').click()
+    await expect(input(page, 'favorite')).toHaveValue('01.03.2028')
+    await button(field(page, 'limited'), 'Открыть календарь').click()
+    await expect(button(page, 'Вчера')).toBeDisabled()
+    await expect(button(page, 'Послезавтра')).toBeDisabled()
+})
+
+test('manual entry rejects impossible days and accepts a pasted leap day', async ({ page }) => {
+    await type(page, 'favorite', '29022027')
+    const editor = input(page, 'favorite')
+    await expect(editor).toHaveJSProperty('validationMessage', 'Такой даты нет. Проверьте день, месяц и год.')
+    await editor.evaluate(el => {
+        const clipboardData = new DataTransfer()
+        clipboardData.setData('text/plain', '29.02.2028')
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    })
+    await expect(editor).toHaveValue('29.02.2028')
+    await button(page, 'Проверить значения').click()
+    await expect(page.locator('dd')).toHaveText('2028-02-29')
+})
+
+test('Helsinki browser uses Moscow midnight, only the timestamp shifts to UTC', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-01-14T21:15:00Z'))
+    await button(field(page, 'favorite'), 'Открыть календарь').click()
+    await button(page, 'Сегодня').click()
+    await expect(input(page, 'favorite')).toHaveValue('15.01.2027')
+    await type(page, 'midnight', '150120270030')
+    await type(page, 'plain', '0030')
+    await button(page, 'Проверить значения').click()
+    await expect(page.locator('dd')).toHaveText(['2027-01-15', '2027-01-14 21:30', '00:30'])
+    await button(page, 'Сбросить').click()
+    await expect(input(page, 'midnight')).toHaveValue('')
+})
+
+test('time and day shortcuts can be combined in either order before confirmation', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-01-14T21:15:00Z'))
+    const picker = field(page, 'separate')
+    await button(picker, 'Открыть календарь').click()
+    await button(picker, 'В 18:30').click()
+    await button(picker, 'Завтра').click()
+    await expect(input(page, 'separate')).toHaveValue('')
+    await button(picker, 'Готово').click()
+    await expect(input(page, 'separate')).toHaveValue('16.01.2027 18:30')
+    await button(picker, 'Открыть календарь').click()
+    await button(picker, 'Сегодня').click()
+    await button(picker, 'В 10:00').click()
+    await button(picker, 'Готово').click()
+    await expect(input(page, 'separate')).toHaveValue('15.01.2027 10:00')
+})
+
+test('keyboard respects the minute step across zero and Escape discards the draft', async ({ page }) => {
+    await type(page, 'quarter', '1200')
+    const editor = input(page, 'quarter')
+    await editor.focus()
+    await editor.press('ArrowRight')
+    await editor.press('ArrowDown')
+    await expect(editor).toHaveValue('12:45')
+    const picker = field(page, 'quarter')
+    await button(picker, 'Выбрать время').click()
+    const minutes = picker.getByRole('spinbutton', { name: 'Минуты' })
+    await expect(picker.getByRole('spinbutton', { name: 'Часы' })).toBeFocused()
+    await minutes.press('ArrowDown')
+    await expect(minutes).toHaveAttribute('aria-valuenow', '0')
+    await minutes.press('Escape')
+    await expect(editor).toHaveValue('12:45')
+})
+
+test('dragging a column changes it independently and only Done commits the time', async ({ page }) => {
+    await type(page, 'precise', '235959')
+    const picker = field(page, 'precise')
+    await button(picker, 'Выбрать время').click()
+    await expect(picker.getByRole('spinbutton', { name: 'Часы' })).toBeFocused()
+    for (const column of ['Часы', 'Минуты', 'Секунды']) {
+        const track = picker.getByRole('spinbutton', { name: column })
+        await expect(track).toHaveAttribute('aria-valuenow', column === 'Часы' ? '23' : '59')
+        const { x, y, width, height } = await track.boundingBox()
+        await page.mouse.move(x + width / 2, y + height * 0.6)
+        await page.mouse.down()
+        await page.mouse.move(x + width / 2, y + height * 0.4, { steps: 6 })
+        await page.mouse.up()
+        await expect(track).toHaveAttribute('aria-valuenow', '0')
+    }
+    await expect(input(page, 'precise')).toHaveValue('23:59:59')
+    await button(picker, 'Готово').click()
+    await expect(input(page, 'precise')).toHaveValue('00:00:00')
+})
+
+test.describe('touch', () => {
+    test.use({ isMobile: true, hasTouch: true, viewport: { width: 360, height: 740 } })
+
+    test('native swipe scrolls minutes and keeps hours and seconds unchanged', async ({ page }) => {
+        const picker = field(page, 'precise')
+        await button(picker, 'Выбрать время').tap()
+        await button(picker, '12:30:45').tap()
+        const minutes = picker.getByRole('spinbutton', { name: 'Минуты' })
+        await expect(minutes).toHaveAttribute('aria-valuenow', '30')
+        const box = await minutes.boundingBox()
+        const client = await page.context().newCDPSession(page)
+        const touch = (type, fraction) => client.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints: fraction ? [{ x: box.x + box.width / 2, y: box.y + box.height * fraction }] : [],
+        })
+        await touch('touchStart', 0.8)
+        for (let i = 1; i <= 10; i++) await touch('touchMove', 0.8 - i * 0.05)
+        await touch('touchEnd')
+        await expect(minutes).not.toHaveAttribute('aria-valuenow', '30')
+        await button(picker, 'Готово').tap()
+        await expect(input(page, 'precise')).toHaveValue(/^12:(?!30)\d\d:45$/)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+    })
+})
+
+test('first click on a populated month edits only the month', async ({ page }) => {
+    await type(page, 'favorite', '15012027')
+    const editor = input(page, 'favorite')
+    const position = await editor.evaluate(el => {
+        const style = getComputedStyle(el)
+        const context = document.createElement('canvas').getContext('2d')
+        context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ')
+        return { x: parseFloat(style.paddingLeft) + context.measureText('15.0').width, y: el.clientHeight / 2 }
+    })
+    await editor.click({ position })
+    await editor.pressSequentially('02')
+    await editor.press('Tab')
+    await expect(editor).toHaveValue('15.02.2027')
+})
+
+test('a time shortcut moves the visible wheels even before selecting a day', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-01-15T08:15:00Z'))
+    const picker = field(page, 'separate')
+    await button(picker, 'Открыть календарь').click()
+    await button(picker, 'Время').click()
+    const minutes = picker.getByRole('spinbutton', { name: 'Минуты' })
+    await expect(minutes).toHaveAttribute('aria-valuenow', '15')
+    await expect(picker.locator('[data-center]')).toHaveText(['11', '15'])
+    await button(picker, 'В 18:30').click()
+    await expect(picker.locator('[data-center]')).toHaveText(['18', '30'])
+    await expect(button(picker, 'Готово')).toBeDisabled()
+})
+
+test('leaving a partially typed year never guesses the century', async ({ page }) => {
+    await type(page, 'favorite', '150120')
+    const editor = input(page, 'favorite')
+    await expect(editor).toHaveValue('15.01.20ГГ')
+    await expect(editor).toHaveJSProperty('validationMessage', 'Заполните поле полностью.')
+})
+
+test('mouse wheel only changes the draft and outside click cancels it', async ({ page }) => {
+    await type(page, 'plain', '1430')
+    const picker = field(page, 'plain')
+    await button(picker, 'Выбрать время').click()
+    await expect(picker.getByRole('spinbutton', { name: 'Часы' })).toBeFocused()
+    const minutes = picker.getByRole('spinbutton', { name: 'Минуты' })
+    await minutes.hover()
+    await page.mouse.wheel(0, 80)
+    await expect(minutes).not.toHaveAttribute('aria-valuenow', '30')
+    await page.locator('h1').click()
+    await expect(picker.getByRole('dialog')).toBeHidden()
+    await expect(input(page, 'plain')).toHaveValue('14:30')
+})

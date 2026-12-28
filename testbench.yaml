@@ -1,0 +1,17 @@
+laravel: '@testbench'
+
+env:
+  - APP_LOCALE=ru
+  - CACHE_STORE=array
+  - SESSION_DRIVER=file
+  - SESSION_COOKIE=filament_date_picker_workbench
+
+providers:
+  - ApiMedia\FilamentDatePicker\DatePickerServiceProvider
+  - ApiMedia\FilamentDatePicker\Workbench\WorkbenchPanelProvider
+
+workbench:
+  start: /examples
+  install: true
+  build:
+    - filament:assets

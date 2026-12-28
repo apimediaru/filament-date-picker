@@ -1,0 +1,10 @@
+{
+    "name": "filament-date-picker-workbench",
+    "private": true,
+    "scripts": {
+        "test": "playwright test tests/browser --workers=1"
+    },
+    "devDependencies": {
+        "playwright": "1.63.0"
+    }
+}

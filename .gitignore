@@ -1,0 +1,10 @@
+/vendor/
+/.env
+/workbench/.env
+/workbench/storage/
+/workbench/public/
+/node_modules/
+/test-results/
+/.phpunit.cache/
+/.phpunit.result.cache
+/auth.json
