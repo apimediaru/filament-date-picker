@@ -12,13 +12,27 @@
 
 ## Установка
 
-Пакет требует PHP `^8.3` и `filament/forms` `^5.12.7`. Подключите репозиторий и установите пакет в Laravel-приложении.
+Пакет требует PHP `^8.3` и `filament/forms` `^5.12.7`.
+
+Для установки через Packagist выполните в каталоге Laravel-приложения две команды.
+
+```bash
+composer require 'apimediaru/filament-date-picker:^0.1'
+php artisan filament:assets
+```
+
+<details>
+<summary>Установка напрямую из GitHub, если пакет ещё недоступен в Packagist</summary>
+
+Добавьте репозиторий в Composer, затем установите тот же релиз.
 
 ```bash
 composer config repositories.filament-date-picker vcs https://github.com/apimediaru/filament-date-picker
 composer require 'apimediaru/filament-date-picker:^0.1'
 php artisan filament:assets
 ```
+
+</details>
 
 Laravel подключает провайдер автоматически. После обновления JavaScript или CSS повторите `php artisan filament:assets`. Если приложение работает на Octane, после первой регистрации пакета или добавления нового ассета перезапустите его воркеры.
 
