@@ -57,6 +57,7 @@ final class Examples extends Page
                         ->shortcuts([
                             'Завтра в 10:00' => 'tomorrow 10:00',
                             'В 18:30' => '18:30',
+                            'В 02:30' => '02:30',
                         ]),
                 ]),
             ]);

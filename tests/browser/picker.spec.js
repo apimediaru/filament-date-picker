@@ -84,13 +84,37 @@ test('date shortcuts stay fixed across Moscow midnight without Livewire requests
 })
 
 test('in a Helsinki browser only the Moscow timestamp shifts to UTC', async ({ page }) => {
-    await type(page, 'favorite', '15012027')
+    await page.clock.setFixedTime(new Date('2027-01-14T21:15:00Z'))
+    const picker = field(page, 'favorite')
+    await button(picker, 'Открыть календарь').click()
+    const today = picker.locator('[aria-current="date"]')
+    await expect(today).toHaveAttribute('data-date', '2027-01-15')
+    await today.click()
+    await expect(input(page, 'favorite')).toHaveValue('15.01.2027')
     await type(page, 'midnight', '150120270030')
     await type(page, 'plain', '0030')
     await button(page, 'Проверить значения').click()
     await expect(page.locator('dd')).toHaveText(['2027-01-15', '2027-01-14 21:30', '00:30'])
     await button(page, 'Сбросить').click()
     await expect(input(page, 'midnight')).toHaveValue('')
+})
+
+test('a Moscow DST gap blocks a time shortcut and rejects typed input', async ({ page }) => {
+    // Moscow still advanced its clocks in 2010.
+    await page.goto('/examples?wheels=1')
+    const picker = field(page, 'meeting')
+    await expect(button(picker, 'Открыть календарь')).toHaveAttribute('aria-expanded', 'false')
+    await type(page, 'meeting', '280320100330')
+    await button(picker, 'Открыть календарь').click()
+    await expect(button(picker, 'В 02:30')).toBeDisabled()
+    await expect(button(picker, 'В 18:30')).toBeEnabled()
+    await button(picker, 'Открыть календарь').press('Escape')
+
+    const editor = input(page, 'meeting')
+    await editor.fill('28.03.2010 02:30')
+    await expect(editor).toHaveJSProperty('validationMessage', 'Такого местного времени нет. Выберите другое время.')
+    await editor.fill('28.03.2010 03:30')
+    await expect(editor).toHaveJSProperty('validationMessage', '')
 })
 
 test('time and day shortcuts can be combined from empty in either order', async ({ page }) => {
