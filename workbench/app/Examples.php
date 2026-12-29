@@ -29,6 +29,9 @@ final class Examples extends Page
     #[Url]
     public bool $wheels = false;
 
+    #[Url]
+    public bool $shortcutChecks = false;
+
     public array $data = [];
 
     #[Locked]
@@ -41,6 +44,24 @@ final class Examples extends Page
 
     public function form(Schema $schema): Schema
     {
+        if ($this->shortcutChecks) {
+            return $schema->statePath('data')->components([
+                Select::make('phase')->label('Порядок')
+                    ->options(['first' => 'Исходный', 'reversed' => 'Обратный', 'limited' => 'Ограниченный']),
+                TimePicker::make('draft_clock')->timezone('UTC')->minutesStep(15)
+                    ->shortcuts(['Через час' => static fn (Carbon $date) => $date->addHour()], live: true, preview: 'H:i'),
+                TimePicker::make('live_clock')->timezone('UTC')
+                    ->minutesStep(fn (Get $get) => $get('phase') === 'limited' ? 15 : 1)
+                    ->shortcuts(['10:07'], live: true),
+                TimePicker::make('reorder_clock')->timezone('UTC')
+                    ->shortcuts(function (Get $get): array {
+                        $actions = ['08:00' => '09:00', '08:00'];
+
+                        return $get('phase') === 'reversed' ? array_reverse($actions) : $actions;
+                    }, live: true, preview: 'H:i'),
+            ]);
+        }
+
         if ($this->wheels) {
             return $schema->statePath('data')->columns(['md' => 2])->components([
                 Section::make('Время')->schema([

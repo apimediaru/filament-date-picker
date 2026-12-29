@@ -9,13 +9,16 @@ use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
+use Filament\Schemas\Components\Component as SchemaComponent;
 use Filament\Support\Components\Attributes\Exposed;
+use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 use Livewire\Attributes\Renderless;
+use Livewire\Component as LivewireComponent;
 use PhpToken;
 use ReflectionFunction;
 use SplFileObject;
-use Throwable;
+use UnitEnum;
 
 trait HasShortcuts
 {
@@ -53,22 +56,19 @@ trait HasShortcuts
         }
 
         $shortcuts = $this->resolveShortcuts($draft, live: true);
+        $limits = $this->getShortcutLimits();
         $matches = $id === null ? [] : array_values(array_filter(
             $shortcuts,
             static fn (array $shortcut): bool => $shortcut['id'] === $id,
         ));
-        $applied = count($matches) === 1 && ! $this->isShortcutDisabled($matches[0], $draft)
+        $applied = count($matches) === 1 && ! $this->shortcutViolatesLimits($matches[0], $draft, $limits)
             ? $matches[0]
             : null;
 
         return [
             'shortcuts' => $shortcuts,
             'applied' => $applied,
-            'limits' => [
-                'min' => $this->getDateLimitForInput($this->getMinDate()),
-                'max' => $this->getDateLimitForInput($this->getMaxDate(), isMaximum: true),
-                'disabledDates' => $this->getDisabledDates(),
-            ],
+            'limits' => $limits,
         ];
     }
 
@@ -91,7 +91,7 @@ trait HasShortcuts
 
         $now = now($this->editorTimezone())->toImmutable();
         $date = null;
-        $ids = $live ? $this->getShortcutIds($shortcuts) : [];
+        $definitions = $shortcuts;
 
         foreach ($shortcuts as $key => $shortcut) {
             if ($shortcut instanceof Closure) {
@@ -113,109 +113,110 @@ trait HasShortcuts
             $this->hasTime(),
             $this->hasSeconds(),
             $preview instanceof Closure ? fn (Carbon $date) => $this->evaluate($preview, ['date' => $date]) : $preview,
-            $ids,
+            $live ? $this->getShortcutIds($definitions, $shortcuts) : [],
         );
     }
 
-    private function getShortcutIds(array $shortcuts): array
+    private function getShortcutIds(array $definitions, array $values): array
     {
-        $ids = array_map($this->getShortcutId(...), $shortcuts);
+        $ids = [];
+        foreach ($definitions as $key => $definition) {
+            $ids[$key] = $this->getShortcutId($definition, $values[$key]);
+        }
+
         $counts = array_count_values(array_filter($ids));
         foreach ($ids as $key => $id) {
             if ($id !== null && $counts[$id] > 1) {
-                // Identical literals are interchangeable. An ambiguous closure may have a different bound object.
-                $ids[$key] = $shortcuts[$key] instanceof Closure ? null : hash('sha256', serialize([$id, $key]));
+                // Identical literals are interchangeable. Indistinguishable closures are not.
+                $ids[$key] = $definitions[$key] instanceof Closure ? null : hash('sha256', serialize([$id, $key]));
             }
         }
 
         return $ids;
     }
 
-    private function getShortcutId(mixed $shortcut): ?string
+    private function getShortcutId(mixed $shortcut, mixed $value): ?string
     {
-        if ($shortcut instanceof Closure) {
-            $definition = new ReflectionFunction($shortcut);
-            if ($definition->isAnonymous() && ! $this->hasUniqueShortcutSource($definition)) {
-                return null;
+        try {
+            if (! ($shortcut instanceof Closure)) {
+                return hash('sha256', serialize(['literal', $this->shortcutIdentityValue($shortcut)]));
             }
 
-            // Use the configured action, before its result changes with the clock or draft.
-            $shortcut = [
+            $definition = new ReflectionFunction($shortcut);
+            $identity = [
+                'closure',
                 $definition->getClosureCalledClass()?->getName(),
+                $definition->getClosureScopeClass()?->getName(),
                 $definition->getFileName(),
                 $definition->getName(),
                 $definition->getStartLine(),
                 $definition->getEndLine(),
-                $definition->getClosureUsedVariables(),
+                $this->shortcutIdentityValue($definition->getClosureThis()),
+                $this->shortcutIdentityValue($definition->getClosureUsedVariables()),
             ];
-        }
 
-        try {
-            return hash('sha256', serialize($shortcut));
-        } catch (Throwable) {
-            // A definition that cannot be identified across requests cannot be applied safely.
+            if ($definition->isAnonymous() && $this->sharesShortcutSource($definition)) {
+                // PHP exposes no column. Require the same returned expression or instant
+                // when the source span alone cannot distinguish the action.
+                $identity[] = $this->shortcutIdentityValue($value);
+            }
+
+            return hash('sha256', serialize($identity));
+        } catch (InvalidArgumentException) {
             return null;
         }
     }
 
-    private function hasUniqueShortcutSource(ReflectionFunction $definition): bool
+    private function sharesShortcutSource(ReflectionFunction $definition): bool
     {
         $file = $definition->getFileName();
         if ($file === false || ! is_readable($file)) {
-            return false;
-        }
-
-        // Reflection gives line numbers without columns for anonymous functions.
-        $source = new SplFileObject($file);
-        $source->seek($definition->getStartLine() - 1);
-        $tokens = array_values(array_filter(
-            PhpToken::tokenize('<?php '.$source->current()),
-            static fn (PhpToken $token): bool => ! $token->isIgnorable(),
-        ));
-        $functions = array_keys(array_filter($tokens, static fn (PhpToken $token): bool => $token->is([T_FN, T_FUNCTION])));
-
-        if (count($functions) === 1) {
             return true;
         }
 
-        // A selector that directly returns an array cannot also be a value action.
-        // Allow its single nested closure, but leave siblings indistinguishable.
-        if (count($functions) !== 2 || ! ($this->shortcuts instanceof Closure)) {
-            return false;
-        }
+        $source = new SplFileObject($file);
+        $source->seek($definition->getStartLine() - 1);
+        $count = count(array_filter(
+            PhpToken::tokenize('<?php '.$source->current()),
+            static fn (PhpToken $token): bool => $token->is([T_FN, T_FUNCTION]),
+        ));
 
-        $selector = new ReflectionFunction($this->shortcuts);
-        if ($selector->getFileName() !== $file || $selector->getStartLine() !== $definition->getStartLine()
-            || $selector->getEndLine() !== $definition->getStartLine()) {
-            return false;
-        }
-
-        [$outer, $inner] = $functions;
-        $arrow = $tokens[$outer]->is(T_FN);
-        $depth = 0;
-        for ($body = $outer + 1; $body < $inner; $body++) {
-            $depth += (int) $tokens[$body]->is(ord('(')) - (int) $tokens[$body]->is(ord(')'));
-            if ($depth === 0 && $tokens[$body]->is($arrow ? T_DOUBLE_ARROW : ord('{'))) {
-                break;
+        // The list closure cannot itself be a value action. Ignore its declaration
+        // if it starts on the same line.
+        if ($this->shortcuts instanceof Closure) {
+            $selector = new ReflectionFunction($this->shortcuts);
+            if ($selector->isAnonymous() && $selector->getFileName() === $file
+                && $selector->getStartLine() === $definition->getStartLine()) {
+                $count--;
             }
         }
 
-        $array = $body + ($arrow ? 1 : 2);
-        if ($array >= $inner || ! $tokens[$array]->is(ord('[')) || (! $arrow && ! $tokens[$body + 1]->is(T_RETURN))) {
-            return false;
+        return $count !== 1;
+    }
+
+    private function shortcutIdentityValue(mixed $value, int $depth = 0): mixed
+    {
+        if (is_scalar($value) || $value === null) {
+            return $value;
         }
 
-        $depth = 1;
-        for ($end = $array + 1; isset($tokens[$end]); $end++) {
-            $depth += (int) $tokens[$end]->is([ord('['), T_ATTRIBUTE]) - (int) $tokens[$end]->is(ord(']'));
-            if ($depth === 0) {
-                return $end > $inner && ($arrow
-                    ? ! isset($tokens[$end + 1]) || $tokens[$end + 1]->is([',', ')', ';', ']', '}'])
-                    : ($tokens[$end + 1] ?? null)?->is(';') && ($tokens[$end + 2] ?? null)?->is('}'));
-            }
-        }
-
-        return false;
+        // Bound receivers and captures must have an identity across Livewire requests.
+        return match (true) {
+            is_array($value) && $depth < 32 => ['array', array_map(
+                fn (mixed $item): mixed => $this->shortcutIdentityValue($item, $depth + 1),
+                $value,
+            )],
+            $value instanceof DateTimeInterface => ['datetime', $value->format('U.u e')],
+            $value instanceof UnitEnum => ['enum', $value::class, $value->name],
+            $value instanceof LivewireComponent => ['livewire', $value::class, $value->getId()],
+            $value instanceof SchemaComponent && $value->hasContainer() && ($key = $value->getKey()) !== null => [
+                'schema', $value::class, $value->getLivewire()->getId(), $key,
+            ],
+            $value instanceof Model && $value->exists && is_scalar($key = $value->getKey()) => [
+                'model', $value::class, $value->getConnectionName(), $value->getTable(), $key,
+            ],
+            default => throw new InvalidArgumentException('Shortcut definition lacks a stable identity.'),
+        };
     }
 
     /**
@@ -227,6 +228,21 @@ trait HasShortcuts
      */
     public function isShortcutDisabled(array $shortcut, array $draft = []): bool
     {
+        return $this->shortcutViolatesLimits($shortcut, $draft, $this->getShortcutLimits());
+    }
+
+    private function getShortcutLimits(): array
+    {
+        return [
+            'min' => $this->getDateLimitForInput($this->getMinDate()),
+            'max' => $this->getDateLimitForInput($this->getMaxDate(), isMaximum: true),
+            'disabledDates' => $this->getDisabledDates(),
+            'steps' => $this->getEditorSteps(),
+        ];
+    }
+
+    private function shortcutViolatesLimits(array $shortcut, array $draft, array $limits): bool
+    {
         if ($shortcut['invalidLocalTime'] ?? false) {
             return true;
         }
@@ -234,16 +250,14 @@ trait HasShortcuts
         $parts = $shortcut['parts'];
         $day = $this->hasDate() ? ($parts['date'] ?? $draft['date'] ?? null) : null;
         $time = $this->hasTime() ? ($parts['time'] ?? $draft['time'] ?? null) : null;
-        $min = $this->getDateLimitForInput($this->getMinDate());
-        $max = $this->getDateLimitForInput($this->getMaxDate(), isMaximum: true);
+        ['min' => $min, 'max' => $max, 'disabledDates' => $disabledDates, 'steps' => $steps] = $limits;
 
         if ($day !== null) {
-            if (! is_string($day) || ! preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $day, $date)
-                || ! checkdate((int) $date[2], (int) $date[3], (int) $date[1])) {
+            if ($this->parseShortcutDay($day) === null) {
                 return true;
             }
 
-            if (in_array($day, $this->getDisabledDates(), true)
+            if (in_array($day, $disabledDates, true)
                 || ($min && $day < substr($min, 0, 10)) || ($max && $day > substr($max, 0, 10))) {
                 return true;
             }
@@ -253,18 +267,16 @@ trait HasShortcuts
             return false;
         }
 
-        if (! is_string($time) || ! preg_match('/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/D', $time, $clock)
-            || ($this->hasSeconds() && ! isset($clock[3]))) {
+        $time = $this->parseShortcutTime($time);
+        if ($time === null) {
             return true;
         }
 
-        if ((int) $clock[1] % max(1, $this->getHoursStep())
-            || (int) $clock[2] % max(1, $this->getMinutesStep())
-            || ($this->hasSeconds() && (int) $clock[3] % max(1, $this->getSecondsStep()))) {
+        [$hour, $minute, $second] = explode(':', $time);
+        if ((int) $hour % $steps['H'] || (int) $minute % $steps['i'] || (int) $second % $steps['s']) {
             return true;
         }
 
-        $time = $clock[1].':'.$clock[2].':'.($this->hasSeconds() ? $clock[3] : '00');
         if (! $this->hasDate()) {
             return ($min && $time < substr($min, -8)) || ($max && $time > substr($max, -8));
         }
@@ -279,6 +291,22 @@ trait HasShortcuts
         return $local->format('Y-m-d H:i:s') !== $stamp || ($min && $stamp < $min) || ($max && $stamp > $max);
     }
 
+    private function parseShortcutDay(mixed $day): ?string
+    {
+        return is_string($day) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $day, $date)
+            && checkdate((int) $date[2], (int) $date[3], (int) $date[1]) ? $day : null;
+    }
+
+    private function parseShortcutTime(mixed $time): ?string
+    {
+        if (! is_string($time) || ! preg_match('/^((?:[01]\d|2[0-3]):[0-5]\d)(?::([0-5]\d))?$/D', $time, $clock)
+            || ($this->hasSeconds() && ! isset($clock[2]))) {
+            return null;
+        }
+
+        return $clock[1].':'.($this->hasSeconds() ? $clock[2] : '00');
+    }
+
     private function getShortcutSelection(CarbonImmutable $now, ?array $draft): CarbonImmutable
     {
         if ($draft === null) {
@@ -288,26 +316,15 @@ trait HasShortcuts
             $draft = ['date' => $parts[0] ?? null, 'time' => $parts[1] ?? $parts[0] ?? null];
         }
 
-        $dayPart = $draft['date'] ?? null;
-        $day = null;
-        if ($this->hasDate() && is_string($dayPart) && preg_match('/^(\d{4})-(\d{2})-(\d{2})\z/', $dayPart, $date)
-            && checkdate((int) $date[2], (int) $date[3], (int) $date[1])) {
-            $day = $date[0];
-        }
-
-        $timePart = $draft['time'] ?? null;
-        $time = null;
-        if ($this->hasTime() && is_string($timePart) && preg_match('/^((?:[01]\d|2[0-3]):[0-5]\d)(?::([0-5]\d))?\z/', $timePart, $clock)
-            && (! $this->hasSeconds() || isset($clock[2]))) {
-            $time = $clock[1].':'.($clock[2] ?? '00').'.000000';
-        }
+        $day = $this->hasDate() ? $this->parseShortcutDay($draft['date'] ?? null) : null;
+        $time = $this->hasTime() ? $this->parseShortcutTime($draft['time'] ?? null) : null;
 
         if ($day === null && $time === null) {
             return $now;
         }
 
         $day ??= $now->toDateString();
-        $time ??= $now->format('H:i:s.u');
+        $time = $time === null ? $now->format('H:i:s.u') : $time.'.000000';
 
         return CarbonImmutable::createFromFormat('!Y-m-d H:i:s.u', "{$day} {$time}", $now->getTimezone());
     }

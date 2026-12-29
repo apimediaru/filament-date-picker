@@ -2,6 +2,7 @@
 
 namespace ApiMedia\FilamentDatePicker\Tests;
 
+use ApiMedia\FilamentDatePicker\Forms\Components\DatePicker;
 use ApiMedia\FilamentDatePicker\Forms\Components\DateTimePicker;
 use Carbon\Carbon;
 use Filament\Schemas\Components\Utilities\Get;
@@ -13,6 +14,7 @@ use Livewire\Livewire;
 use Orchestra\Testbench\Concerns\WithWorkbench;
 use Orchestra\Testbench\TestCase;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 
 final class LiveShortcutsTest extends TestCase
 {
@@ -41,6 +43,32 @@ final class LiveShortcutsTest extends TestCase
         $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts', ['id' => $opened['id']])
             ->assertReturned(fn ($result) => $result['applied']['parts'] === ['date' => '2027-01-16', 'time' => '01:05'])
             ->assertSet('data.deadline', null);
+    }
+
+    #[Test]
+    #[TestWith(['20:45', '2027-01-15', '2027-01-14', '2027-01-17'])]
+    #[TestWith(['21:15', '2027-01-16', '2027-01-15', '2027-01-18'])]
+    public function relative_bounds_agree_with_shortcuts_and_form_validation_at_field_midnight(
+        string $utcClock, string $today, string $yesterday, string $afterTomorrow,
+    ): void {
+        config(['app.timezone' => 'UTC']);
+        $this->travelTo(Carbon::parse("2027-01-15 {$utcClock} UTC"));
+        $form = Livewire::test(LiveShortcutsForm::class);
+
+        foreach (['bounded day' => '', 'bounded deadline' => ' 23:59'] as $name => $clock) {
+            $field = $form->instance()->form->getComponent($name);
+            $yesterdayAction = $field->getShortcuts()[0];
+            $this->assertTrue($field->isShortcutDisabled($yesterdayAction));
+
+            $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts', ['id' => $yesterdayAction['id']])
+                ->assertReturned(fn ($result) => $result['applied'] === null && $result['limits']['min'] === "{$today} 00:00:00")
+                ->set("data.{$name}", $yesterday.$clock)
+                ->call('validateDates')->assertHasErrors(["data.{$name}" => 'after_or_equal'])
+                ->set("data.{$name}", $afterTomorrow.$clock)
+                ->call('validateDates')->assertHasErrors(["data.{$name}" => 'before_or_equal'])
+                ->set("data.{$name}", $today.$clock)
+                ->call('validateDates')->assertHasNoErrors();
+        }
     }
 
     #[Test]
@@ -125,7 +153,7 @@ final class LiveShortcutsTest extends TestCase
             ->assertReturned(function ($result) use (&$id) {
                 $id = $result['shortcuts'][0]['id'];
 
-                return $result['shortcuts'][0]['parts'] === ['time' => '08:00'];
+                return is_string($id) && $result['shortcuts'][0]['parts'] === ['time' => '08:00'];
             });
 
         $form->set('data.phase', 'second closure')
@@ -134,11 +162,49 @@ final class LiveShortcutsTest extends TestCase
     }
 
     #[Test]
-    public function a_single_inline_value_closure_keeps_its_identity_across_drafts(): void
+    public function distinct_actions_on_one_line_can_both_be_clicked(): void
+    {
+        $form = Livewire::test(LiveShortcutsForm::class)->set('data.phase', 'same line');
+        $key = $form->instance()->form->getComponent('deadline')->getKey();
+        $opened = [];
+        $form->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts')
+            ->assertReturned(function ($result) use (&$opened) {
+                $opened = $result['shortcuts'];
+
+                return count(array_unique(array_filter(array_column($opened, 'id')))) === 2;
+            });
+
+        foreach (['08:00', '09:00'] as $index => $time) {
+            $form->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', ['id' => $opened[$index]['id']])
+                ->assertReturned(fn ($result) => $result['applied']['parts'] === ['time' => $time]);
+        }
+    }
+
+    #[Test]
+    public function unidentifiable_receivers_cannot_apply_a_replacement(): void
+    {
+        $form = Livewire::test(LiveShortcutsForm::class)->set('data.phase', 'first owner');
+
+        foreach (['factory', 'callable'] as $name) {
+            $key = $form->instance()->form->getComponent($name)->getKey();
+            $form->set('data.phase', 'first owner')
+                ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts')
+                ->assertReturned(fn ($result) => $result['shortcuts'][0]['id'] === null
+                    && $result['shortcuts'][0]['parts'] === ['time' => '08:00']);
+
+            $form->set('data.phase', 'second owner')
+                ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', ['id' => null])
+                ->assertReturned(fn ($result) => $result['applied'] === null
+                    && $result['shortcuts'][0]['parts'] === ['time' => '09:00']);
+        }
+    }
+
+    #[Test]
+    public function inline_and_livewire_bound_actions_keep_their_identity_across_drafts(): void
     {
         $form = Livewire::test(LiveShortcutsForm::class);
 
-        foreach (['inline', 'inline block'] as $name) {
+        foreach (['inline', 'inline block', 'bound method'] as $name) {
             $key = $form->instance()->form->getComponent($name)->getKey();
             $id = null;
             $form->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', [
@@ -191,6 +257,7 @@ final class LiveShortcutsForm extends Component implements HasSchemas
                     return match ($get('phase')) {
                         'duplicates' => ['Office time' => '18:00', 'Afternoon' => '18:00'],
                         'first closure', 'second closure' => [$get('phase') === 'first closure' ? fn () => '08:00' : fn () => '09:00'],
+                        'same line' => ['First' => fn () => '08:00', 'Second' => fn () => '09:00'],
                         'reordered' => ['+01 hour', '+1 hour', 'Extend' => $extend],
                         'removed' => ['+01 hour'],
                         'ambiguous' => [$extend, $extend],
@@ -200,11 +267,51 @@ final class LiveShortcutsForm extends Component implements HasSchemas
             DateTimePicker::make('static')->timezone('Europe/Moscow')->shortcuts(['+1 hour'], preview: 'H:i'),
             DateTimePicker::make('inline')->shortcuts(fn () => ['Extend' => fn (Carbon $date) => $date->addDay()], live: true),
             DateTimePicker::make('inline block')->shortcuts(function () { return ['Extend' => fn (Carbon $date) => $date->addDay()]; }, live: true),
+            DateTimePicker::make('bound method')->shortcuts([$this->extendDate(...)], live: true),
+            DatePicker::make('bounded day')->timezone('Europe/Moscow')->minDate('today')->maxDate('tomorrow')
+                ->shortcuts(['yesterday', 'today'], live: true),
+            DateTimePicker::make('bounded deadline')->timezone('Europe/Moscow')->minDate(fn () => 'today')->maxDate('tomorrow 23:59')
+                ->shortcuts(['yesterday 23:59', 'today'], live: true),
+            DateTimePicker::make('factory')->shortcuts(static function (Get $get): array {
+                $owner = new ShiftAction($get('phase') === 'first owner' ? '08:00' : '09:00');
+
+                return [$owner->action()];
+            }, live: true),
+            DateTimePicker::make('callable')->shortcuts(static function (Get $get): array {
+                $owner = new ShiftAction($get('phase') === 'first owner' ? '08:00' : '09:00');
+
+                return [$owner->startsAt(...)];
+            }, live: true),
         ]);
     }
 
     public function render(): string
     {
         return '<div>{{ $this->form }}</div>';
+    }
+
+    public function validateDates(): void
+    {
+        $this->form->validate();
+    }
+
+    protected function extendDate(Carbon $date): Carbon
+    {
+        return $date->addDay();
+    }
+}
+
+final class ShiftAction
+{
+    public function __construct(private string $start) {}
+
+    public function startsAt(): string
+    {
+        return $this->start;
+    }
+
+    public function action(): \Closure
+    {
+        return fn () => $this->start;
     }
 }

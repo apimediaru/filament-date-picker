@@ -100,6 +100,10 @@ final class DatePickerTest extends TestCase
     #[TestWith(['2027-02-05T00:00:00+05:00', ['date' => '2027-02-04', 'time' => '22:00']])]
     #[TestWith(['+0 days', ['date' => '2027-01-15']])]
     #[TestWith(['tomorrow +0 hours', ['date' => '2027-01-16', 'time' => '00:00']])]
+    #[TestWith(['+0hour', ['date' => '2027-01-15', 'time' => '23:30']])]
+    #[TestWith(['+0 hour', ['date' => '2027-01-15', 'time' => '23:30']])]
+    #[TestWith(['@0', ['date' => '1970-01-01', 'time' => '03:00']])]
+    #[TestWith(['@1', ['date' => '1970-01-01', 'time' => '03:00']])]
     public function strings_resolve_only_the_parts_they_specify(string $expression, array $parts): void
     {
         $this->travelTo(Carbon::parse('2027-01-15 20:30', 'UTC'));

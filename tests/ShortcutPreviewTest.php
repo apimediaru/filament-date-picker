@@ -2,7 +2,9 @@
 
 namespace ApiMedia\FilamentDatePicker\Tests;
 
+use ApiMedia\FilamentDatePicker\Forms\Components\DatePicker;
 use ApiMedia\FilamentDatePicker\Forms\Components\DateTimePicker;
+use ApiMedia\FilamentDatePicker\Forms\Components\TimePicker;
 use Carbon\Carbon;
 use DateTimeImmutable;
 use Orchestra\Testbench\Concerns\WithWorkbench;
@@ -59,6 +61,35 @@ final class ShortcutPreviewTest extends TestCase
         $this->assertStringContainsString('&lt;b&gt;Delivery&lt;/b&gt;', $html);
         $this->assertStringContainsString('&lt;i&gt;понедельник 02:30 MSK&lt;/i&gt;', $html);
         $this->assertStringNotContainsString('<i>понедельник', $html);
+    }
+
+    #[Test]
+    public function custom_previews_use_the_applied_time_precision(): void
+    {
+        $picker = DateTimePicker::make('deadline')->timezone('Europe/Moscow');
+
+        foreach (['H:i:s', fn (Carbon $date): string => $date->format('H:i:s')] as $format) {
+            $picker->shortcuts(['2027-01-17 18:07:45'], preview: $format);
+            $this->assertSame('18:07:00', $picker->seconds(false)->getShortcuts()[0]['preview']);
+            $this->assertSame('18:07:45', $picker->seconds()->getShortcuts()[0]['preview']);
+        }
+    }
+
+    #[Test]
+    public function a_standalone_clock_in_a_gap_uses_the_next_valid_day_for_preview(): void
+    {
+        $this->travelTo(Carbon::parse('2027-03-28 01:30 Europe/Berlin'));
+        $picker = TimePicker::make('clock')->timezone('Europe/Berlin');
+        $shortcut = $picker->shortcuts(['02:30'], preview: 'Y-m-d H:i:s e')->getShortcuts()[0];
+
+        $this->assertSame(['time' => '02:30'], $shortcut['parts']);
+        $this->assertSame('2027-03-29 02:30:00 Europe/Berlin', $shortcut['preview']);
+        $this->assertFalse($picker->isShortcutDisabled($shortcut));
+
+        $day = DatePicker::make('day')->timezone('Europe/Berlin')
+            ->shortcuts(['02:30'], preview: 'Y-m-d e')->getShortcuts()[0];
+        $this->assertSame(['date' => '2027-03-28'], $day['parts']);
+        $this->assertSame('2027-03-28 Europe/Berlin', $day['preview']);
     }
 
     #[Test]

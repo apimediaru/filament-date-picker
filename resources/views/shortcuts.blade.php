@@ -3,7 +3,7 @@
         <div class="fi-date-editor-shortcuts" role="group" aria-label="Быстрый выбор" x-show="shortcuts.length || shortcutPending"
             x-bind:aria-busy="shortcutPending"
             x-bind:style="'--shortcut-columns:' + Math.max(1, Math.min(shortcuts.length, shortcuts.length === 4 || shortcuts.some(shortcut => shortcut.preview?.trim()) ? 2 : 3))">
-            <template x-for="(shortcut, index) in shortcuts" x-bind:key="(shortcut.id ?? '') + ':' + index">
+            <template x-for="(shortcut, index) in shortcuts" x-bind:key="shortcut.id ?? 'unidentified:' + index">
                 <x-filament::button size="sm" color="primary" type="button" :loading-indicator="false"
                     wire:target.except="callSchemaComponentMethod"
                     x-bind:disabled="shortcutPending || !shortcut.id || (isPanelOpen && shortcutDisabled(shortcut.parts, shortcut.invalidLocalTime))"

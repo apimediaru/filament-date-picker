@@ -3,6 +3,7 @@
 namespace ApiMedia\FilamentDatePicker\Forms\Components;
 
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
@@ -57,6 +58,36 @@ trait HasDateEditor
     private function editorTimezone(): string
     {
         return $this->evaluate($this->timezone) ?? FilamentTimezone::get();
+    }
+
+    public function getMinDate(): ?string
+    {
+        return $this->usesEditor()
+            ? $this->getEditorDateLimit($this->evaluate($this->minDate), '00:00:00')
+            : parent::getMinDate();
+    }
+
+    public function getMaxDate(): ?string
+    {
+        return $this->usesEditor()
+            ? $this->getEditorDateLimit($this->evaluate($this->maxDate), '23:59:59')
+            : parent::getMaxDate();
+    }
+
+    private function getEditorDateLimit(CarbonInterface|string|null $date, string $dayBoundary): ?string
+    {
+        if (is_string($date) && filled($date) && CarbonImmutable::hasRelativeKeywords($date)) {
+            $zone = $this->editorTimezone();
+            $date = CarbonImmutable::parse($date, $zone)->setTimezone($zone)->format('Y-m-d H:i:s');
+        }
+
+        if ($this->hasTime() || blank($date)) {
+            return $date;
+        }
+
+        $day = $date instanceof CarbonInterface ? $date : CarbonImmutable::parse($date, 'UTC');
+
+        return $day->toDateString().' '.$dayBoundary;
     }
 
     /** @return array<DateTimeInterface|string> */
@@ -138,6 +169,11 @@ trait HasDateEditor
         return trim(($this->hasDate() ? 'Y-m-d' : '').($this->hasTime() ? ($this->hasSeconds() ? ' H:i:s' : ' H:i') : ''));
     }
 
+    private function getEditorSteps(): array
+    {
+        return ['H' => max(1, $this->getHoursStep()), 'i' => max(1, $this->getMinutesStep()), 's' => max(1, $this->getSecondsStep())];
+    }
+
     public function toEmbeddedHtml(): string
     {
         if (! $this->usesEditor()) {
@@ -147,8 +183,7 @@ trait HasDateEditor
         $html = view('filament-date-picker::editor', [
             'field' => $this,
             'timezone' => $this->editorTimezone(),
-            'min' => $this->getDateLimitForInput($this->getMinDate()),
-            'max' => $this->getDateLimitForInput($this->getMaxDate(), isMaximum: true),
+            ...$this->getShortcutLimits(),
         ])->render();
 
         return $this->wrapEmbeddedHtml(

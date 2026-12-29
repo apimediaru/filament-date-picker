@@ -66,7 +66,7 @@ export default function dateEditor({
         index: 0,
         buffer: '',
         shortcuts,
-        shortcutLimits: { min, max, disabledDates },
+        shortcutLimits: { min, max, disabledDates, steps },
         shortcutRequestVersion: 0,
         shortcutPending: false,
         shortcutRetry: false,
@@ -93,7 +93,7 @@ export default function dateEditor({
         },
 
         selectionDisabled({ date: day = this.state, time: at = this.timeChosen ? this.timeLabel : null }, checkSteps = false) {
-            const { min, max, disabledDates } = this.shortcutLimits
+            const { min, max, disabledDates, steps: currentSteps = steps } = this.shortcutLimits
             if (date && day) {
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000-')
                     || this.shortcutDay(day).format('YYYY-MM-DD') !== day || disabledDates.includes(day)
@@ -103,7 +103,7 @@ export default function dateEditor({
             if (!time || !at) return false
             if (checkSteps) {
                 const [hour, minute, second = 0] = at.split(':').map(Number)
-                if (hour % steps.H || minute % steps.i || (seconds && second % steps.s)) return true
+                if (hour % currentSteps.H || minute % currentSteps.i || (seconds && second % currentSteps.s)) return true
             }
             if (date && !day) return false
             if (day && isNonexistentTime(day, at)) return true

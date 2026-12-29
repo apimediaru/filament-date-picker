@@ -69,6 +69,13 @@ final class ShortcutResolver
             if ($invalidLocalTime) {
                 $value = $gap;
             }
+            if ($timeOnly && ! $hasTime && $value->toDateString() !== $now->toDateString()) {
+                // A calendar-only action still uses the original anchor day.
+                $value = $now->startOfDay();
+            }
+            if ($hasTime && ! $hasSeconds) {
+                $value = $value->startOfMinute();
+            }
 
             $parts = [];
             if ($hasDate && (! $hasTime || ! $timeOnly)) {
@@ -81,7 +88,7 @@ final class ShortcutResolver
             $label = is_string($key) ? $key : $this->automaticLabel($expression, $value, $parts, $hasSeconds);
             $previewLabel = match (true) {
                 $preview === false => null,
-                $preview === true => $this->automaticPreview($value, $parts, $value->year !== $now->year, $hasSeconds),
+                $preview === true => $this->formatParts($value, $parts, $value->year !== $now->year ? 'D MMM YYYY' : 'D MMM', $hasSeconds),
                 $preview instanceof Closure => $preview($value->toMutable()),
                 default => $value->translatedFormat($preview),
             };
@@ -127,22 +134,14 @@ final class ShortcutResolver
             return $parts['time'];
         }
 
-        $format = [];
-        if (isset($parts['date'])) {
-            $format[] = 'LL';
-        }
-        if (isset($parts['time'])) {
-            $format[] = $hasSeconds ? 'LTS' : 'LT';
-        }
-
-        return $value->isoFormat(implode(' ', $format));
+        return $this->formatParts($value, $parts, 'LL', $hasSeconds);
     }
 
-    private function automaticPreview(CarbonImmutable $value, array $parts, bool $showYear, bool $hasSeconds): string
+    private function formatParts(CarbonImmutable $value, array $parts, string $dateFormat, bool $hasSeconds): string
     {
         $format = [];
         if (isset($parts['date'])) {
-            $format[] = $showYear ? 'D MMM YYYY' : 'D MMM';
+            $format[] = $dateFormat;
         }
         if (isset($parts['time'])) {
             $format[] = $hasSeconds ? 'LTS' : 'LT';
@@ -174,11 +173,17 @@ final class ShortcutResolver
         }
 
         if ($timeOnly) {
-            // A standalone time has no day on which a DST gap can be determined.
+            // A time-only action is usable on other days. Anchor its preview to the
+            // first day on which this clock exists in the field timezone.
             $clock = $now->shiftTimezone('UTC')->modify($expression);
-            $local = $clock->shiftTimezone($now->getTimezone());
+            while (true) {
+                $local = $clock->shiftTimezone($now->getTimezone());
+                if ($local->format('Y-m-d H:i:s') === $clock->format('Y-m-d H:i:s')) {
+                    return [$local, null];
+                }
 
-            return [$local->format('H:i:s') === $clock->format('H:i:s') ? $local : $clock, null];
+                $clock = $clock->addDay();
+            }
         }
 
         // modify() anchors relative and incomplete expressions, but ignores their timezone.
@@ -229,8 +234,9 @@ final class ShortcutResolver
     private function isDateOnly(string $expression, array $parsed): bool
     {
         $relative = $parsed['relative'] ?? [];
-        if (($relative['hour'] ?? 0) || ($relative['minute'] ?? 0) || ($relative['second'] ?? 0)
-            || preg_match('/\b(?:now|noon|midnight|hours?|minutes?|mins?|seconds?|secs?)\b/i', $expression)) {
+        if (str_starts_with($expression, '@')
+            || ($relative['hour'] ?? 0) || ($relative['minute'] ?? 0) || ($relative['second'] ?? 0)
+            || preg_match('/\b(?:now|noon|midnight)\b|(?:\b|(?<=\d))(?:hours?|minutes?|mins?|seconds?|secs?)\b/i', $expression)) {
             return false;
         }
 

@@ -88,7 +88,7 @@ export default function timeWheels(steps, zone, calendar = null, locale = null) 
                 this.focusedDate = this.getSelectedDate() ?? this.getDefaultFocusedDate() ?? this.getToday()
                 this.setupDaysGrid()
                 this.showDate()
-            } else this.showTime()
+            } else this.showTime(this.timeChosen)
         },
         showDate() {
             this.onTime = false
