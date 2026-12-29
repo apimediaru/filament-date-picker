@@ -56,7 +56,9 @@ test('manual entry rejects impossible days and accepts a pasted leap day', async
 
 test('Helsinki browser uses Moscow midnight, only the timestamp shifts to UTC', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2027-01-14T21:15:00Z'))
-    await button(field(page, 'favorite'), 'Открыть календарь').click()
+    const picker = field(page, 'favorite')
+    await button(picker, 'Открыть календарь').click()
+    await expect(picker.locator('[aria-current="date"]')).toHaveAttribute('data-date', '2027-01-15')
     await button(page, 'Сегодня').click()
     await expect(input(page, 'favorite')).toHaveValue('15.01.2027')
     await type(page, 'midnight', '150120270030')
@@ -65,6 +67,24 @@ test('Helsinki browser uses Moscow midnight, only the timestamp shifts to UTC', 
     await expect(page.locator('dd')).toHaveText(['2027-01-15', '2027-01-14 21:30', '00:30'])
     await button(page, 'Сбросить').click()
     await expect(input(page, 'midnight')).toHaveValue('')
+})
+
+test('a Moscow DST gap blocks a shortcut and rejects typed input', async ({ page }) => {
+    // Moscow still advanced its clocks in 2010.
+    await page.clock.setFixedTime(new Date('2010-03-28T10:00:00Z'))
+    await type(page, 'separate', '270320100230')
+
+    const picker = field(page, 'separate')
+    await button(picker, 'Открыть календарь').click()
+    await expect(button(picker, 'Сегодня')).toBeDisabled()
+    await expect(button(picker, 'Завтра')).toBeEnabled()
+    await picker.getByRole('button', { name: 'Открыть календарь', exact: true }).press('Escape')
+
+    const editor = input(page, 'separate')
+    await editor.fill('28.03.2010 02:30')
+    await expect(editor).toHaveJSProperty('validationMessage', 'Такого местного времени нет. Выберите другое время.')
+    await editor.fill('28.03.2010 03:30')
+    await expect(editor).toHaveJSProperty('validationMessage', '')
 })
 
 test('time and day shortcuts can be combined in either order before confirmation', async ({ page }) => {

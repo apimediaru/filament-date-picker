@@ -4,7 +4,9 @@ namespace ApiMedia\FilamentDatePicker\Forms\Components;
 
 use Carbon\CarbonImmutable;
 use Closure;
+use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Filament\Support\Enums\VerticalAlignment;
 use Filament\Support\Facades\FilamentTimezone;
 use InvalidArgumentException;
@@ -28,6 +30,19 @@ trait HasDateEditor
             ->defaultDateTimeWithSecondsDisplayFormat('d.m.Y H:i:s')
             ->closeOnDateSelection()
             ->rule(fn (): string => 'date_format:'.$this->getInternalFormat(), fn (): bool => $this->usesEditor())
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                if (! is_string($value) || str_contains($value, "\0")) {
+                    return;
+                }
+
+                $format = $this->getInternalFormat();
+                $local = DateTimeImmutable::createFromFormat('!'.$format, $value, new DateTimeZone($this->editorTimezone()));
+
+                // PHP accepts DST gaps and advances the clock without a parse warning.
+                if ($local && DateTimeImmutable::getLastErrors() === false && $local->format($format) !== $value) {
+                    $fail('Такого местного времени нет. Выберите другое время.');
+                }
+            }, fn (): bool => $this->hasDate() && $this->hasTime() && $this->usesEditor())
             ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
                 if (is_string($value) && in_array(substr($value, 0, 10), $this->getDisabledDates(), true)) {
                     $fail('Эту дату выбрать нельзя.');

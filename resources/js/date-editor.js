@@ -30,8 +30,26 @@ export default function dateEditor({
     const clock = new Intl.DateTimeFormat('sv-SE', {
         timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
     })
+    const localTimestamp = date && time && new Intl.DateTimeFormat('sv-SE', {
+        timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    })
     const pad = n => String(n).padStart(2, '0')
     const draft = {}
+
+    function isNonexistentTime(day, at) {
+        const stamp = day + ' ' + (at.length === 5 ? at + ':00' : at)
+        const asUtc = value => Date.parse(value.replace(' ', 'T') + 'Z')
+        const formatLocal = instant => localTimestamp.format(instant).padStart(19, '0')
+        const wallTime = asUtc(stamp)
+        const dayMs = 86_400_000
+
+        // Try the offsets on either side of a transition. A gap has no matching instant.
+        return ![wallTime - dayMs, wallTime + dayMs].some(sample => {
+            const offset = asUtc(formatLocal(sample)) - sample
+            return Number.isFinite(offset) && formatLocal(wallTime - offset) === stamp
+        })
+    }
 
     function fill(pattern, values) {
         for (const token of pattern) {
@@ -70,6 +88,8 @@ export default function dateEditor({
 
             const at = shortcut.time ?? (this.timeChosen ? this.timeLabel : null)
             if (!at) return false
+            if (day && isNonexistentTime(day.format('YYYY-MM-DD'), at)) return true
+
             const stamp = (day ? day.format('YYYY-MM-DD') + ' ' : '') + (at.length === 5 ? at + ':00' : at)
             const limit = bound => date ? bound : bound.slice(-8)
             return !!((min && stamp < limit(min)) || (max && stamp > limit(max)))
@@ -160,15 +180,16 @@ export default function dateEditor({
                 && +d >= 1 && +d <= new Date(Date.UTC(+Y, +m, 0)).getUTCDate()
             this.selectedDay = validDay ? day : null
             const input = this.$refs.editor
-            const empty = this.serialize() === null
-            input.value = empty && document.activeElement !== input ? '' : [...format].map(t =>
+            const state = this.serialize()
+            input.value = state === null && document.activeElement !== input ? '' : [...format].map(t =>
                 mask[t] ? draft[t] + mask[t].slice(draft[t].length) : t
             ).join('')
             const incomplete = parts.some(({token}) => draft[token].length !== mask[token].length)
             const badTime = time && (+draft.H > 23 || +draft.i > 59 || (seconds && +draft.s > 59))
-            input.setCustomValidity(empty ? '' : incomplete ? 'Заполните поле полностью.'
+            input.setCustomValidity(state === null ? '' : incomplete ? 'Заполните поле полностью.'
                 : date && !validDay ? 'Такой даты нет. Проверьте день, месяц и год.'
-                : badTime ? 'Проверьте время.' : '')
+                : badTime ? 'Проверьте время.'
+                : date && time && isNonexistentTime(day, state.slice(11)) ? 'Такого местного времени нет. Выберите другое время.' : '')
         },
 
         update() {
