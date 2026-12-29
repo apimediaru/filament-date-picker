@@ -91,12 +91,9 @@ trait HasShortcuts
 
         $now = now($this->editorTimezone())->toImmutable();
         $date = null;
-        $ids = [];
+        $ids = $live ? $this->getShortcutIds($shortcuts) : [];
 
         foreach ($shortcuts as $key => $shortcut) {
-            if ($live) {
-                $ids[$key] = $this->getShortcutId($shortcut);
-            }
             if ($shortcut instanceof Closure) {
                 $date ??= $this->getShortcutSelection($now, $draft);
                 $shortcuts[$key] = $this->evaluate($shortcut, [
@@ -118,6 +115,20 @@ trait HasShortcuts
             $preview instanceof Closure ? fn (Carbon $date) => $this->evaluate($preview, ['date' => $date]) : $preview,
             $ids,
         );
+    }
+
+    private function getShortcutIds(array $shortcuts): array
+    {
+        $ids = array_map($this->getShortcutId(...), $shortcuts);
+        $counts = array_count_values(array_filter($ids));
+        foreach ($ids as $key => $id) {
+            if ($id !== null && $counts[$id] > 1) {
+                // Identical literals are interchangeable. An ambiguous closure may have a different bound object.
+                $ids[$key] = $shortcuts[$key] instanceof Closure ? null : hash('sha256', serialize([$id, $key]));
+            }
+        }
+
+        return $ids;
     }
 
     private function getShortcutId(mixed $shortcut): ?string
