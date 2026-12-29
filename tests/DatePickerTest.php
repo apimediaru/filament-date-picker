@@ -37,11 +37,12 @@ final class DatePickerTest extends TestCase
     }
 
     #[Test]
-    #[TestWith([DatePicker::class, '2027-01-16', ['date' => '2027-01-16']])]
-    #[TestWith([TimePicker::class, '10:00', ['time' => '10:00']])]
-    #[TestWith([DateTimePicker::class, '2027-01-16 10:00', ['date' => '2027-01-16', 'time' => '10:00']])]
+    #[TestWith([DatePicker::class, 'January 16, 2027', ['date' => '2027-01-16']])]
+    #[TestWith([TimePicker::class, '10:00 AM', ['time' => '10:00']])]
+    #[TestWith([DateTimePicker::class, 'January 16, 2027 10:00 AM', ['date' => '2027-01-16', 'time' => '10:00']])]
     public function shortcuts_keep_mixed_order_and_duplicate_labels(string $component, string $label, array $parts): void
     {
+        config(['app.locale' => 'en']);
         $this->travelTo(Carbon::parse('2027-01-15 23:30', 'Europe/Moscow'));
         $picker = $component::make('deadline')->timezone('Europe/Moscow');
         $this->assertSame([], $picker->getShortcuts());

@@ -46,7 +46,7 @@ trait HasShortcuts
             }
         }
 
-        return (new ShortcutResolver)->resolve(
+        return (new ShortcutResolver(app()->getLocale()))->resolve(
             $shortcuts,
             $this->getName(),
             $now,

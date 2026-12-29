@@ -63,6 +63,21 @@ final class ShortcutClosuresTest extends TestCase
     }
 
     #[Test]
+    public function unlabelled_objects_and_closure_results_share_localized_labels(): void
+    {
+        $this->travelTo(Carbon::parse('2027-01-15 20:30', 'UTC'));
+        $instant = new DateTimeImmutable('2027-01-15 21:30 UTC');
+        $picker = DateTimePicker::make('deadline')->timezone('Europe/Moscow')
+            ->shortcuts([$instant, fn () => $instant, fn () => 'tomorrow', 'Contract' => fn () => $instant]);
+
+        config(['app.locale' => 'de']);
+        $this->assertSame(
+            ['16. Januar 2027 00:30', '16. Januar 2027 00:30', 'Morgen', 'Contract'],
+            array_column($picker->getShortcuts(), 'label'),
+        );
+    }
+
+    #[Test]
     public function each_shortcut_gets_independent_carbon_values_and_strings_still_use_the_render_clock(): void
     {
         $this->travelTo(Carbon::parse('2027-01-15 20:30', 'UTC'));
