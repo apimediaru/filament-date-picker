@@ -1,6 +1,7 @@
 <div x-bind:hidden="yearCursor === null" x-on:keydown.escape.stop.prevent="cancelYear()">
     <div class="fi-fo-date-time-picker-panel-header">
         <x-filament::icon-button type="button" label="Предыдущие 12 лет" icon="heroicon-m-chevron-left"
+            :loading-indicator="false" wire:target.except="callSchemaComponentMethod"
             color="gray" x-bind:disabled="firstYear === 1" x-on:click="focusYear(yearCursor - 12)" />
         <button type="button" class="fi-fo-date-time-picker-month-select"
             style="display:flex;align-items:center;justify-content:center;gap:.5rem"
@@ -9,6 +10,7 @@
             <x-filament::icon icon="heroicon-m-chevron-up" style="width:1rem;height:1rem" />
         </button>
         <x-filament::icon-button type="button" label="Следующие 12 лет" icon="heroicon-m-chevron-right"
+            :loading-indicator="false" wire:target.except="callSchemaComponentMethod"
             color="gray" x-bind:disabled="firstYear === 9988" x-on:click="focusYear(yearCursor + 12)" />
     </div>
     <div x-ref="years" role="group" aria-label="Годы" class="fi-fo-date-time-picker-calendar"

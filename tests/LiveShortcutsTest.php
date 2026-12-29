@@ -49,8 +49,8 @@ final class LiveShortcutsTest extends TestCase
         $this->travelTo(Carbon::parse('2027-01-15 10:00 Europe/Moscow'));
         $form = Livewire::test(LiveShortcutsForm::class);
         $field = $form->instance()->form->getComponent('deadline');
-        $this->assertSame('11:00', $field->getShortcuts()[0]['parts']['time']);
-        $this->assertSame('11:00', $form->instance()->form->getComponent('static')->getShortcuts()[0]['parts']['time']);
+        $this->assertSame('11:00', $field->getShortcuts()[0]['preview']);
+        $this->assertSame('11:00', $form->instance()->form->getComponent('static')->getShortcuts()[0]['preview']);
 
         $opened = [];
         $this->travelTo(Carbon::parse('2027-01-15 12:00 Europe/Moscow'));
@@ -58,13 +58,14 @@ final class LiveShortcutsTest extends TestCase
             ->assertReturned(function ($result) use (&$opened) {
                 $opened = $result['shortcuts'];
 
-                return $opened[0]['parts']['time'] === '13:00';
+                return $opened[0]['preview'] === '13:00';
             });
 
         $this->travelTo(Carbon::parse('2027-01-15 12:05 Europe/Moscow'));
         $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts', [
             'id' => $opened[0]['id'], 'draft' => ['date' => null, 'time' => null],
-        ])->assertReturned(fn ($result) => $result['applied']['parts'] === ['date' => '2027-01-15', 'time' => '13:05']);
+        ])->assertReturned(fn ($result) => $result['applied']['parts'] === ['date' => '2027-01-15', 'time' => '13:05']
+            && $result['applied']['preview'] === '13:05');
 
         $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts', [
             'id' => $opened[1]['id'], 'draft' => ['date' => '2027-01-20', 'time' => null],
@@ -105,6 +106,10 @@ final class LiveShortcutsTest extends TestCase
             ->assertReturned(fn ($result) => $result['applied'] === null && count($result['shortcuts']) === 2)
             ->assertSet('data.deadline', null);
 
+        $form->set('data.phase', 'ambiguous')
+            ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', ['id' => $opened[1]['id']])
+            ->assertReturned(fn ($result) => $result['applied'] === null && array_column($result['shortcuts'], 'id') === [null, null]);
+
         $form->set('data.enabled', false)
             ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', $click)
             ->assertReturned(['shortcuts' => [], 'applied' => null]);
@@ -126,6 +131,29 @@ final class LiveShortcutsTest extends TestCase
         $form->set('data.phase', 'second closure')
             ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', ['id' => $id])
             ->assertReturned(fn ($result) => $result['applied'] === null && $result['shortcuts'][0]['parts'] === ['time' => '09:00']);
+    }
+
+    #[Test]
+    public function a_single_inline_value_closure_keeps_its_identity_across_drafts(): void
+    {
+        $form = Livewire::test(LiveShortcutsForm::class);
+
+        foreach (['inline', 'inline block'] as $name) {
+            $key = $form->instance()->form->getComponent($name)->getKey();
+            $id = null;
+            $form->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', [
+                'draft' => ['date' => '2027-01-15', 'time' => '12:00'],
+            ])->assertReturned(function ($result) use (&$id) {
+                $id = $result['shortcuts'][0]['id'];
+
+                return is_string($id) && $result['shortcuts'][0]['parts']['date'] === '2027-01-16';
+            });
+
+            $form->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', [
+                'id' => $id,
+                'draft' => ['date' => '2027-01-20', 'time' => '12:00'],
+            ])->assertReturned(fn ($result) => $result['applied']['parts'] === ['date' => '2027-01-21', 'time' => '12:00']);
+        }
     }
 
     #[Test]
@@ -165,10 +193,13 @@ final class LiveShortcutsForm extends Component implements HasSchemas
                         'first closure', 'second closure' => [$get('phase') === 'first closure' ? fn () => '08:00' : fn () => '09:00'],
                         'reordered' => ['+01 hour', '+1 hour', 'Extend' => $extend],
                         'removed' => ['+01 hour'],
+                        'ambiguous' => [$extend, $extend],
                         default => ['+1 hour', 'Extend' => $extend, '+01 hour'],
                     };
-                }, live: fn (Get $get) => $get('enabled')),
-            DateTimePicker::make('static')->timezone('Europe/Moscow')->shortcuts(['+1 hour']),
+                }, live: fn (Get $get) => $get('enabled'), preview: 'H:i'),
+            DateTimePicker::make('static')->timezone('Europe/Moscow')->shortcuts(['+1 hour'], preview: 'H:i'),
+            DateTimePicker::make('inline')->shortcuts(fn () => ['Extend' => fn (Carbon $date) => $date->addDay()], live: true),
+            DateTimePicker::make('inline block')->shortcuts(function () { return ['Extend' => fn (Carbon $date) => $date->addDay()]; }, live: true),
         ]);
     }
 

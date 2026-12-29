@@ -3,6 +3,7 @@
 {{-- Switch views synchronously so the new grid can receive focus on Alpine's next tick. --}}
 <div x-bind:hidden="!!monthCursor || yearCursor !== null" class="fi-fo-date-time-picker-panel-header">
     <x-filament::icon-button type="button" label="Предыдущий месяц" icon="heroicon-m-chevron-left"
+        :loading-indicator="false" wire:target.except="callSchemaComponentMethod"
         color="gray" x-on:click="focusedDate = focusedDate.subtract(1, 'month')" />
     <button type="button" x-ref="chooseMonth" class="fi-fo-date-time-picker-month-select"
         style="display:flex;align-items:center;justify-content:center;gap:.5rem"
@@ -17,6 +18,7 @@
         <x-filament::icon icon="heroicon-m-chevron-down" style="width:1rem;height:1rem" />
     </button>
     <x-filament::icon-button type="button" label="Следующий месяц" icon="heroicon-m-chevron-right"
+        :loading-indicator="false" wire:target.except="callSchemaComponentMethod"
         color="gray" x-on:click="focusedDate = focusedDate.add(1, 'month')" />
 </div>
 <div aria-live="polite" x-text="getCalendarLabel()" class="fi-fo-date-time-picker-calendar-description"></div>

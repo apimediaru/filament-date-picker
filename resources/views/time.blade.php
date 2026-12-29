@@ -35,6 +35,8 @@
         :icon="$hasDate ? 'heroicon-o-calendar-days' : 'heroicon-o-clock'"
         :label="$hasDate ? 'Открыть календарь' : 'Выбрать время'"
         :attributes="$field->getExtraTriggerAttributeBag()"
+        :loading-indicator="false"
+        wire:target.except="callSchemaComponentMethod"
         x-ref="button" aria-haspopup="dialog" aria-controls="{{ $id }}-wheels"
         x-bind:aria-expanded="isPanelOpen.toString()" x-on:click="isPanelOpen ? dismiss(true) : begin()"
     />
@@ -88,7 +90,8 @@
                 <button type="button" class="wheel-now" x-show="onTime" x-on:click="useNow()">Сейчас</button>
             @endif
             <button type="button" class="wheel-cancel" x-on:click="dismiss(true)">Отмена</button>
-            <x-filament::button type="button" size="sm" x-bind:disabled="!canApply" x-on:click="accept()">Готово</x-filament::button>
+            <x-filament::button type="button" size="sm" :loading-indicator="false" wire:target.except="callSchemaComponentMethod"
+                x-bind:disabled="!canApply" x-on:click="accept()">Готово</x-filament::button>
         </div>
     </div>
 </div>

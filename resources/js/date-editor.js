@@ -67,9 +67,9 @@ export default function dateEditor({
         buffer: '',
         shortcuts,
         shortcutLimits: { min, max, disabledDates },
-        shortcutPanelVersion: 0,
+        shortcutRequestVersion: 0,
         shortcutPending: false,
-        shortcutError: false,
+        shortcutRetry: false,
 
         init() {
             this.read(this.value)
@@ -121,31 +121,48 @@ export default function dateEditor({
             return { date: this.state ?? null, time: this.timeChosen ? this.timeLabel : null }
         },
 
-        shortcutPanelChanged(isOpen) {
-            this.shortcutPanelVersion++
-            this.shortcutPending = this.shortcutError = false
-            if (isOpen) this.requestShortcuts()
+        shortcutDraftChanged() {
+            if (this.isPanelOpen) {
+                this.requestShortcuts()
+            } else {
+                this.shortcutRequestVersion++
+                this.shortcutPending = this.shortcutRetry = false
+            }
         },
 
         chooseShortcut(shortcut) {
-            if (shortcut.id && !this.shortcutDisabled(shortcut.parts, shortcut.invalidLocalTime)) this.requestShortcuts(shortcut.id)
+            if (!this.shortcutPending && shortcut.id && !this.shortcutDisabled(shortcut.parts, shortcut.invalidLocalTime)) {
+                this.requestShortcuts(shortcut.id)
+            }
         },
 
         async requestShortcuts(id = null) {
-            if (this.shortcutPending || !this.isPanelOpen) return
+            if (!this.isPanelOpen) return
 
-            const version = this.shortcutPanelVersion
+            const version = ++this.shortcutRequestVersion
             const draft = this.shortcutDraft()
-            const isCurrentPanel = () => this.$root.isConnected && this.isPanelOpen && version === this.shortcutPanelVersion
+            const isCurrent = () => {
+                const current = this.shortcutDraft()
+                return this.$root.isConnected && this.isPanelOpen && version === this.shortcutRequestVersion
+                    && current.date === draft.date && current.time === draft.time
+            }
             this.shortcutPending = true
-            this.shortcutError = false
+            this.shortcutRetry = false
+
+            const args = { id, draft }
+            // Discard stale Livewire snapshots before they can sync the confirmed field value.
+            const stopIntercepting = this.$wire.$interceptMessage('callSchemaComponentMethod', ({ message, onSuccess, onError }) => {
+                if (!message.getActions().some(action => action.params[2] === args)) return
+
+                onSuccess(() => { if (!isCurrent()) message.cancel() })
+                onError(({ response, preventDefault }) => { if (response.status !== 419) preventDefault() })
+            })
 
             try {
-                const result = await this.$callSchemaComponentMethod('resolveLiveShortcuts', { id, draft })
-                const current = this.shortcutDraft()
-                if (!isCurrentPanel() || current.date !== draft.date || current.time !== draft.time) return
+                const result = await this.$callSchemaComponentMethod('resolveLiveShortcuts', args, { async: true, renderless: true })
+                if (!isCurrent()) return
                 if (!result) {
-                    this.shortcutError = true
+                    this.shortcutRetry = id
                     return
                 }
 
@@ -153,9 +170,10 @@ export default function dateEditor({
                 if (result.limits) this.shortcutLimits = result.limits
                 if (result.applied) this.applyShortcut(result.applied.parts, result.applied.invalidLocalTime)
             } catch {
-                if (isCurrentPanel()) this.shortcutError = true
+                if (isCurrent()) this.shortcutRetry = id
             } finally {
-                if (isCurrentPanel()) this.shortcutPending = false
+                stopIntercepting()
+                if (version === this.shortcutRequestVersion) this.shortcutPending = false
             }
         },
 

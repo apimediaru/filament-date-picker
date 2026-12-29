@@ -2,6 +2,7 @@
     x-on:keydown.escape.stop.prevent="monthCursor = null; $nextTick(() => $refs.chooseMonth.focus())">
     <div class="fi-fo-date-time-picker-panel-header">
         <x-filament::icon-button type="button" label="Предыдущий год" icon="heroicon-m-chevron-left"
+            :loading-indicator="false" wire:target.except="callSchemaComponentMethod"
             color="gray" x-bind:disabled="monthCursor?.year() === 1" x-on:click="focusMonth(monthCursor.subtract(1, 'year'))" />
         <button type="button" x-ref="monthYear" class="fi-fo-date-time-picker-month-select"
             style="display:flex;align-items:center;justify-content:center;gap:.5rem"
@@ -10,6 +11,7 @@
             <x-filament::icon icon="heroicon-m-chevron-down" style="width:1rem;height:1rem" />
         </button>
         <x-filament::icon-button type="button" label="Следующий год" icon="heroicon-m-chevron-right"
+            :loading-indicator="false" wire:target.except="callSchemaComponentMethod"
             color="gray" x-bind:disabled="monthCursor?.year() === 9999" x-on:click="focusMonth(monthCursor.add(1, 'year'))" />
     </div>
     <div x-ref="months" role="group" aria-label="Месяцы" class="fi-fo-date-time-picker-calendar"

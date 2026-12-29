@@ -168,9 +168,54 @@ trait HasShortcuts
         // Reflection gives line numbers without columns for anonymous functions.
         $source = new SplFileObject($file);
         $source->seek($definition->getStartLine() - 1);
-        $tokens = PhpToken::tokenize('<?php '.$source->current());
+        $tokens = array_values(array_filter(
+            PhpToken::tokenize('<?php '.$source->current()),
+            static fn (PhpToken $token): bool => ! $token->isIgnorable(),
+        ));
+        $functions = array_keys(array_filter($tokens, static fn (PhpToken $token): bool => $token->is([T_FN, T_FUNCTION])));
 
-        return count(array_filter($tokens, static fn (PhpToken $token): bool => $token->is([T_FN, T_FUNCTION]))) === 1;
+        if (count($functions) === 1) {
+            return true;
+        }
+
+        // A selector that directly returns an array cannot also be a value action.
+        // Allow its single nested closure, but leave siblings indistinguishable.
+        if (count($functions) !== 2 || ! ($this->shortcuts instanceof Closure)) {
+            return false;
+        }
+
+        $selector = new ReflectionFunction($this->shortcuts);
+        if ($selector->getFileName() !== $file || $selector->getStartLine() !== $definition->getStartLine()
+            || $selector->getEndLine() !== $definition->getStartLine()) {
+            return false;
+        }
+
+        [$outer, $inner] = $functions;
+        $arrow = $tokens[$outer]->is(T_FN);
+        $depth = 0;
+        for ($body = $outer + 1; $body < $inner; $body++) {
+            $depth += (int) $tokens[$body]->is(ord('(')) - (int) $tokens[$body]->is(ord(')'));
+            if ($depth === 0 && $tokens[$body]->is($arrow ? T_DOUBLE_ARROW : ord('{'))) {
+                break;
+            }
+        }
+
+        $array = $body + ($arrow ? 1 : 2);
+        if ($array >= $inner || ! $tokens[$array]->is(ord('[')) || (! $arrow && ! $tokens[$body + 1]->is(T_RETURN))) {
+            return false;
+        }
+
+        $depth = 1;
+        for ($end = $array + 1; isset($tokens[$end]); $end++) {
+            $depth += (int) $tokens[$end]->is([ord('['), T_ATTRIBUTE]) - (int) $tokens[$end]->is(ord(']'));
+            if ($depth === 0) {
+                return $end > $inner && ($arrow
+                    ? ! isset($tokens[$end + 1]) || $tokens[$end + 1]->is([',', ')', ';', ']', '}'])
+                    : ($tokens[$end + 1] ?? null)?->is(';') && ($tokens[$end + 2] ?? null)?->is('}'));
+            }
+        }
+
+        return false;
     }
 
     /**

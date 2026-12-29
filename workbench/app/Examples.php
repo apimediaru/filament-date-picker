@@ -58,7 +58,9 @@ final class Examples extends Page
                         ->shortcuts([
                             'Через час' => '+1 hour',
                             'В 18:00' => '18:00',
+                            'Ночная смена' => '02:30',
                             'Продлить на день' => fn (Carbon $date) => $date->addDay(),
+                            fn (Carbon $date) => $date->isWeekday() ? $date->setTime(12, 15) : null,
                         ], live: true, preview: true),
                     DateTimePicker::make('meeting')->label('Шаг 5 минут')->minutesStep(5)
                         ->shortcuts([

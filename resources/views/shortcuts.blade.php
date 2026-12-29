@@ -1,10 +1,11 @@
 @if ($liveShortcuts ?? false)
-    <div x-init="$watch('isPanelOpen', open => shortcutPanelChanged(open))">
+    <div x-init="$watch('isPanelOpen ? JSON.stringify(shortcutDraft()) : null', () => shortcutDraftChanged())">
         <div class="fi-date-editor-shortcuts" role="group" aria-label="Быстрый выбор" x-show="shortcuts.length || shortcutPending"
             x-bind:aria-busy="shortcutPending"
             x-bind:style="'--shortcut-columns:' + Math.max(1, Math.min(shortcuts.length, shortcuts.length === 4 || shortcuts.some(shortcut => shortcut.preview?.trim()) ? 2 : 3))">
             <template x-for="(shortcut, index) in shortcuts" x-bind:key="(shortcut.id ?? '') + ':' + index">
-                <x-filament::button size="sm" color="primary" type="button"
+                <x-filament::button size="sm" color="primary" type="button" :loading-indicator="false"
+                    wire:target.except="callSchemaComponentMethod"
                     x-bind:disabled="shortcutPending || !shortcut.id || (isPanelOpen && shortcutDisabled(shortcut.parts, shortcut.invalidLocalTime))"
                     x-bind:aria-pressed="shortcutMatches(shortcut.parts).toString()"
                     x-bind:aria-label="shortcut.label"
@@ -18,9 +19,17 @@
                     </span>
                 </x-filament::button>
             </template>
-            <x-filament::loading-indicator x-show="shortcutPending" role="status" aria-label="Обновление быстрых действий" class="fi-size-sm" />
         </div>
-        <div x-show="shortcutError" role="status">Не удалось обновить быстрые действия.</div>
+        <div x-cloak x-show="shortcutPending" role="status" aria-label="Обновление быстрых действий">
+            <x-filament::loading-indicator class="fi-size-sm" />
+        </div>
+        <div x-cloak x-show="shortcutRetry !== false">
+            <span role="status">Не удалось обновить быстрые действия.</span>
+            <x-filament::button type="button" size="sm" color="gray" :loading-indicator="false" wire:target.except="callSchemaComponentMethod"
+                x-on:click="!shortcutPending && requestShortcuts(shortcutRetry)">
+                Повторить
+            </x-filament::button>
+        </div>
     </div>
 @elseif ($shortcuts)
     @php
