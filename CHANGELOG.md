@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.0
+
+- Внутренние трейты `HasDateEditor` и `HasShortcuts` перенесены из `ApiMedia\FilamentDatePicker\Forms\Components` в `ApiMedia\FilamentDatePicker\Forms\Components\Concerns`. Если вы подключали трейты напрямую, обновите импорты. API компонентов не изменился.
+
 ## v0.2.1
 
 - Исправлена потеря даты при выборе быстрого действия с `live: true` в модальном окне действия таблицы Filament. Escape и клик вне календаря по-прежнему отменяют выбор до получения ответа.

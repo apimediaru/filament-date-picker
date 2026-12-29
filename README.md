@@ -17,7 +17,7 @@
 Для установки через Packagist выполните в каталоге Laravel-приложения две команды.
 
 ```bash
-composer require 'apimediaru/filament-date-picker:^0.2'
+composer require 'apimediaru/filament-date-picker:^0.3'
 php artisan filament:assets
 ```
 
@@ -28,7 +28,7 @@ php artisan filament:assets
 
 ```bash
 composer config repositories.filament-date-picker vcs https://github.com/apimediaru/filament-date-picker
-composer require 'apimediaru/filament-date-picker:^0.2'
+composer require 'apimediaru/filament-date-picker:^0.3'
 php artisan filament:assets
 ```
 

@@ -6,5 +6,5 @@ use Filament\Forms\Components\DatePicker as FilamentDatePicker;
 
 class DatePicker extends FilamentDatePicker
 {
-    use HasDateEditor;
+    use Concerns\HasDateEditor;
 }

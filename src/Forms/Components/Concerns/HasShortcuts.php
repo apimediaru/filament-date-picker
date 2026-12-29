@@ -1,6 +1,6 @@
 <?php
 
-namespace ApiMedia\FilamentDatePicker\Forms\Components;
+namespace ApiMedia\FilamentDatePicker\Forms\Components\Concerns;
 
 use ApiMedia\FilamentDatePicker\Support\ShortcutResolver;
 use Carbon\Carbon;
@@ -20,6 +20,7 @@ use ReflectionFunction;
 use SplFileObject;
 use UnitEnum;
 
+/** @internal */
 trait HasShortcuts
 {
     /** @var array<array-key, string|DateTimeInterface|Closure|null>|Closure */

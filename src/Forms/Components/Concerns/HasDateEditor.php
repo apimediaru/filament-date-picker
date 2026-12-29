@@ -1,6 +1,6 @@
 <?php
 
-namespace ApiMedia\FilamentDatePicker\Forms\Components;
+namespace ApiMedia\FilamentDatePicker\Forms\Components\Concerns;
 
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -12,6 +12,7 @@ use Filament\Support\Enums\VerticalAlignment;
 use Filament\Support\Facades\FilamentTimezone;
 use InvalidArgumentException;
 
+/** @internal */
 trait HasDateEditor
 {
     use HasShortcuts;
