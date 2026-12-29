@@ -34,6 +34,6 @@ final class WorkbenchPanelProvider extends PanelProvider
             ->path('')
             ->brandName('Filament Date Picker')
             ->middleware(['web'])
-            ->pages([Examples::class]);
+            ->pages([Examples::class, ShortcutTable::class]);
     }
 }

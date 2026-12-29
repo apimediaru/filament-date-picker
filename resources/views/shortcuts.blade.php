@@ -6,7 +6,8 @@
             <template x-for="(shortcut, index) in shortcuts" x-bind:key="shortcut.id ?? 'unidentified:' + index">
                 <x-filament::button size="sm" color="primary" type="button" :loading-indicator="false"
                     wire:target.except="callSchemaComponentMethod"
-                    x-bind:disabled="shortcutPending || !shortcut.id || (isPanelOpen && shortcutDisabled(shortcut.parts, shortcut.invalidLocalTime))"
+                    x-bind:aria-disabled="shortcutPending ? 'true' : null"
+                    x-bind:disabled="!shortcut.id || (isPanelOpen && shortcutDisabled(shortcut.parts, shortcut.invalidLocalTime))"
                     x-bind:aria-pressed="shortcutMatches(shortcut.parts).toString()"
                     x-bind:aria-label="shortcut.label"
                     x-bind:aria-describedby="shortcut.preview?.trim() ? {{ Js::from($id.'-shortcut-preview-') }} + index : null"

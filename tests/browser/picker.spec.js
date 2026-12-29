@@ -721,3 +721,36 @@ test('mouse wheel only changes the draft and outside click cancels it', async ({
     await expect(picker.getByRole('dialog')).toBeHidden()
     await expect(input(page, 'plain')).toHaveValue('14:30')
 })
+
+for (const outcome of ['apply', 'Escape', 'outside click']) {
+    test(`delayed live date shortcut in a table action modal — ${outcome}`, async ({ page }) => {
+        await page.setExtraHTTPHeaders({ 'X-Workbench-Shortcut-Clock': 'midnight' })
+        await page.goto('/shortcut-table')
+        await page.getByText('Назначить дату', { exact: true }).click()
+        const picker = field(page, 'our_date')
+        const trigger = button(picker, 'Открыть календарь')
+        const tomorrow = button(picker, 'Завтра')
+        const network = await controlShortcutResponses(page)
+        await trigger.click()
+        await (await network.next()).respond()
+        await tomorrow.click()
+        const click = await network.next()
+        await click.fetch()
+        // Allow the browser to dispatch focusout before the response reaches Livewire.
+        await page.waitForTimeout(300)
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+        await expect(tomorrow).toBeFocused()
+        if (outcome === 'Escape') await page.keyboard.press('Escape')
+        if (outcome === 'outside click') await page.locator('.fi-modal-heading').click()
+        if (outcome !== 'apply') await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+
+        await click.respond()
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+        await expect(input(page, 'our_date')).toHaveValue(outcome === 'apply' ? '17.01.2027' : '')
+        await expect.poll(() => picker.evaluate(el => {
+            const component = window.Livewire.find(el.closest('[wire\\:id]').getAttribute('wire:id'))
+            return component.mountedActions[0].data.our_date
+        })).toBe(outcome === 'apply' ? '2027-01-17' : null)
+    })
+}
