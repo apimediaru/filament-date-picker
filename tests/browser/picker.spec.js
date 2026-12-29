@@ -296,6 +296,20 @@ test('dragging a column changes it independently and only Done commits the time'
 test.describe('touch', () => {
     test.use({ isMobile: true, hasTouch: true, viewport: { width: 360, height: 740 } })
 
+    test('a narrow touch picker shows previews and applies them with a tap', async ({ page }) => {
+        const picker = field(page, 'separate')
+        await button(picker, 'Открыть календарь').tap()
+        const tomorrow = button(picker, 'Завтра')
+        const evening = button(picker, 'В 18:00')
+        const previewId = await evening.getAttribute('aria-describedby')
+        await expect(picker.locator('[id="' + previewId + '"]')).toBeVisible()
+        expect((await tomorrow.boundingBox()).x).toBe((await evening.boundingBox()).x)
+        await tomorrow.tap()
+        await evening.tap()
+        await expect(tomorrow).toHaveAttribute('aria-pressed', 'true')
+        await expect(evening).toHaveAttribute('aria-pressed', 'true')
+    })
+
     test('native swipe scrolls minutes and keeps hours and seconds unchanged', async ({ page }) => {
         const picker = field(page, 'precise')
         await button(picker, 'Выбрать время').tap()

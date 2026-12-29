@@ -46,6 +46,10 @@ final class ShortcutPreviewTest extends TestCase
             '18 января 02:30',
             $picker->shortcuts($shortcuts, preview: 'j F H:i')->getShortcuts()[0]['preview'],
         );
+        $this->assertSame(
+            '18:00 MSK',
+            $picker->shortcuts(['18:00'], preview: 'H:i T')->getShortcuts()[0]['preview'],
+        );
 
         $resolved = $picker->shortcuts($shortcuts, preview: fn (Carbon $date): string => '<i>'.$date->translatedFormat('l H:i T').'</i>')
             ->getShortcuts();

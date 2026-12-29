@@ -173,7 +173,10 @@ final class ShortcutResolver
 
         if ($timeOnly) {
             // A standalone time has no day on which a DST gap can be determined.
-            return [$now->shiftTimezone('UTC')->modify($expression), null];
+            $clock = $now->shiftTimezone('UTC')->modify($expression);
+            $local = $clock->shiftTimezone($now->getTimezone());
+
+            return [$local->format('H:i:s') === $clock->format('H:i:s') ? $local : $clock, null];
         }
 
         // modify() anchors relative and incomplete expressions, but ignores their timezone.
