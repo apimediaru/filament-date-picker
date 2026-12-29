@@ -48,15 +48,15 @@ final class Examples extends Page
                 Section::make('Дата и время')->schema([
                     DateTimePicker::make('deadline')->label('Срок решения')
                         ->shortcuts([
-                            'Сегодня' => ['days' => 0],
-                            'Завтра' => ['days' => 1],
-                            '+3 дня' => ['days' => 3],
+                            'Сегодня' => 'today',
+                            'Завтра' => 'tomorrow',
+                            '+3 дня' => '+3 days',
                         ]),
                     DateTimePicker::make('exact')->label('Точное время окончания')->seconds(),
                     DateTimePicker::make('meeting')->label('Шаг 5 минут')->minutesStep(5)
                         ->shortcuts([
-                            'Завтра в 10:00' => ['days' => 1, 'time' => '10:00'],
-                            'В 18:30' => ['time' => '18:30'],
+                            'Завтра в 10:00' => 'tomorrow 10:00',
+                            'В 18:30' => '18:30',
                         ]),
                 ]),
             ]);
@@ -70,9 +70,9 @@ final class Examples extends Page
                     ->label('Как в избранном')
                     ->helperText('Сегодня, завтра или через три дня.')
                     ->shortcuts([
-                        'Сегодня' => ['days' => 0],
-                        'Завтра' => ['days' => 1],
-                        '+3 дня' => ['days' => 3],
+                        'Сегодня' => 'today',
+                        'Завтра' => 'tomorrow',
+                        '+3 дня' => '+3 days',
                     ]),
                 DatePicker::make('compact')
                     ->label('Компактный календарь')
@@ -86,10 +86,10 @@ final class Examples extends Page
                     ->maxDate($today->addWeek()->toDateString())
                     ->disabledDates([$today->addDays(2)->toDateString()])
                     ->shortcuts([
-                        'Вчера' => ['days' => -1],
-                        'Сегодня' => ['days' => 0],
-                        'Послезавтра' => ['days' => 2],
-                        'Через неделю' => ['days' => 7],
+                        'Вчера' => 'yesterday',
+                        'Сегодня' => 'today',
+                        'Послезавтра' => '+2 days',
+                        'Через неделю' => '+7 days',
                     ]),
             ]),
             Section::make('Дата и время')->icon('heroicon-o-calendar')->schema([
@@ -97,25 +97,26 @@ final class Examples extends Page
                     ->label('Готовый срок')
                     ->helperText('Одна кнопка задаёт и день, и время.')
                     ->shortcuts([
-                        'Сегодня в 18:00' => ['days' => 0, 'time' => '18:00'],
-                        'Завтра в 10:00' => ['days' => 1, 'time' => '10:00'],
-                        'Через неделю в 09:30' => ['days' => 7, 'time' => '09:30'],
+                        'Сегодня в 18:00' => 'today 18:00',
+                        'Завтра в 10:00' => 'tomorrow 10:00',
+                        'Через неделю в 09:30' => '+7 days 09:30',
                     ]),
                 DateTimePicker::make('separate')
                     ->label('Раздельный выбор')
                     ->helperText('Выберите день и время в любом порядке.')
                     ->shortcuts([
-                        'Сегодня' => ['days' => 0],
-                        'Завтра' => ['days' => 1],
-                        'В 10:00' => ['time' => '10:00'],
-                        'В 18:30' => ['time' => '18:30'],
+                        'Сегодня' => 'today',
+                        'Завтра' => 'tomorrow',
+                        'В 10:00' => '10:00',
+                        'В 18:00' => '18:00',
+                        'Завтра в полночь' => 'tomorrow 00:00',
                     ]),
                 DateTimePicker::make('midnight')
                     ->label('Переход через полночь')
                     ->helperText('Проверьте, на какой день попадёт срок в UTC.')
                     ->shortcuts([
-                        'Сегодня в 23:59' => ['days' => 0, 'time' => '23:59'],
-                        'Завтра в 00:30' => ['days' => 1, 'time' => '00:30'],
+                        'Сегодня в 23:59' => 'today 23:59',
+                        'Завтра в 00:30' => 'tomorrow 00:30',
                     ]),
             ]),
             Section::make('Время')->icon('heroicon-o-clock')->schema([
@@ -127,17 +128,17 @@ final class Examples extends Page
                     ->helperText('Прокрутите минуты с шагом в четверть часа.')
                     ->minutesStep(15)
                     ->shortcuts([
-                        '09:15' => ['time' => '09:15'],
-                        '12:00' => ['time' => '12:00'],
-                        '17:45' => ['time' => '17:45'],
+                        '09:15',
+                        '12:00',
+                        '17:45',
                     ]),
                 TimePicker::make('precise')
                     ->label('С секундами')
                     ->helperText('Можно выбрать точное время до секунды.')
                     ->seconds()
                     ->shortcuts([
-                        '12:30:45' => ['time' => '12:30:45'],
-                        '23:59:59' => ['time' => '23:59:59'],
+                        '12:30:45',
+                        '23:59:59',
                     ]),
             ]),
         ]);

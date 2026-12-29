@@ -54,11 +54,37 @@ test('manual entry rejects impossible days and accepts a pasted leap day', async
     await expect(page.locator('dd')).toHaveText('2028-02-29')
 })
 
-test('Helsinki browser uses Moscow midnight, only the timestamp shifts to UTC', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2027-01-14T21:15:00Z'))
-    await button(field(page, 'favorite'), 'Открыть календарь').click()
-    await button(page, 'Сегодня').click()
-    await expect(input(page, 'favorite')).toHaveValue('15.01.2027')
+async function moscowRenderDate(page) {
+    const response = await page.reload()
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow', dateStyle: 'short' })
+        .format(new Date(await response.headerValue('date')))
+}
+
+function dateLabel(iso) {
+    return iso.split('-').reverse().join('.')
+}
+
+test('date shortcuts stay fixed across Moscow midnight without Livewire requests', async ({ page }) => {
+    const renderedDay = await moscowRenderDate(page)
+    const nextMidnight = new Date(renderedDay + 'T21:00:00Z')
+    const requests = []
+    page.on('request', request => {
+        if (request.method() === 'POST') requests.push(request.url())
+    })
+
+    const picker = field(page, 'favorite')
+    for (const offset of [-60000, 60000]) {
+        await page.clock.setFixedTime(new Date(+nextMidnight + offset))
+        await button(picker, 'Открыть календарь').click()
+        await button(picker, 'Сегодня').click()
+        await expect(input(page, 'favorite')).toHaveValue(dateLabel(renderedDay))
+        await expect(picker.getByRole('dialog')).toBeHidden()
+    }
+    expect(requests).toEqual([])
+})
+
+test('in a Helsinki browser only the Moscow timestamp shifts to UTC', async ({ page }) => {
+    await type(page, 'favorite', '15012027')
     await type(page, 'midnight', '150120270030')
     await type(page, 'plain', '0030')
     await button(page, 'Проверить значения').click()
@@ -67,20 +93,51 @@ test('Helsinki browser uses Moscow midnight, only the timestamp shifts to UTC', 
     await expect(input(page, 'midnight')).toHaveValue('')
 })
 
-test('time and day shortcuts can be combined in either order before confirmation', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2027-01-14T21:15:00Z'))
+test('time and day shortcuts can be combined from empty in either order', async ({ page }) => {
+    const renderedDay = await moscowRenderDate(page)
+    const tomorrow = new Date(Date.parse(renderedDay) + 86400000).toISOString().slice(0, 10)
     const picker = field(page, 'separate')
+
+    for (const shortcuts of [['В 18:00', 'Завтра'], ['Завтра', 'В 18:00']]) {
+        await button(picker, 'Открыть календарь').click()
+        await button(picker, shortcuts[0]).click()
+        await expect(button(picker, 'Готово')).toBeDisabled()
+        await button(picker, shortcuts[1]).click()
+        await expect(input(page, 'separate')).toHaveValue('')
+        await button(picker, 'Готово').click()
+        await expect(input(page, 'separate')).toHaveValue(dateLabel(tomorrow) + ' 18:00')
+        await button(picker, 'Очистить').click()
+    }
+})
+
+test('calendar shortcuts preserve time, explicit midnight replaces it, and dismissal keeps the confirmed value', async ({ page }) => {
+    const renderedDay = await moscowRenderDate(page)
+    const tomorrow = new Date(Date.parse(renderedDay) + 86400000).toISOString().slice(0, 10)
+    const picker = field(page, 'separate')
+    const editor = input(page, 'separate')
+    await type(page, 'separate', '200120271845')
     await button(picker, 'Открыть календарь').click()
-    await button(picker, 'В 18:30').click()
     await button(picker, 'Завтра').click()
-    await expect(input(page, 'separate')).toHaveValue('')
     await button(picker, 'Готово').click()
-    await expect(input(page, 'separate')).toHaveValue('16.01.2027 18:30')
+    await expect(editor).toHaveValue(dateLabel(tomorrow) + ' 18:45')
+
+    for (const dismiss of [
+        () => button(picker, 'Отмена').click(),
+        () => picker.getByRole('spinbutton', { name: 'Часы' }).press('Escape'),
+        () => input(page, 'favorite').click(),
+    ]) {
+        await button(picker, 'Открыть календарь').click()
+        await button(picker, 'Завтра в полночь').click()
+        await expect(picker.locator('[data-center]')).toHaveText(['00', '00'])
+        await dismiss()
+        await expect(picker.getByRole('dialog')).toBeHidden()
+        await expect(editor).toHaveValue(dateLabel(tomorrow) + ' 18:45')
+    }
+
     await button(picker, 'Открыть календарь').click()
-    await button(picker, 'Сегодня').click()
-    await button(picker, 'В 10:00').click()
+    await button(picker, 'Завтра в полночь').click()
     await button(picker, 'Готово').click()
-    await expect(input(page, 'separate')).toHaveValue('15.01.2027 10:00')
+    await expect(editor).toHaveValue(dateLabel(tomorrow) + ' 00:00')
 })
 
 test('keyboard respects the minute step across zero and Escape discards the draft', async ({ page }) => {
@@ -168,8 +225,8 @@ test('a time shortcut moves the visible wheels even before selecting a day', asy
     const minutes = picker.getByRole('spinbutton', { name: 'Минуты' })
     await expect(minutes).toHaveAttribute('aria-valuenow', '15')
     await expect(picker.locator('[data-center]')).toHaveText(['11', '15'])
-    await button(picker, 'В 18:30').click()
-    await expect(picker.locator('[data-center]')).toHaveText(['18', '30'])
+    await button(picker, 'В 18:00').click()
+    await expect(picker.locator('[data-center]')).toHaveText(['18', '00'])
     await expect(button(picker, 'Готово')).toBeDisabled()
 })
 

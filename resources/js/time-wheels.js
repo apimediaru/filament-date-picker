@@ -97,11 +97,11 @@ export default function timeWheels(steps, zone, calendar = null, locale = null) 
             this.focusCalendarDate()
             this.fit()
         },
-        showTime() {
+        showTime(timeChosen = true) {
             // Ignore scroll events from the previous draft while the tracks reopen.
             rows.clear()
             this.onTime = true
-            this.timeChosen = true
+            this.timeChosen = timeChosen
             this.bufferedDigit = ''
             this.$nextTick(() => {
                 if (!this.isPanelOpen || !this.onTime) return
@@ -135,17 +135,17 @@ export default function timeWheels(steps, zone, calendar = null, locale = null) 
         },
         applyShortcut(shortcut) {
             if (this.shortcutDisabled(shortcut)) return
-            if (shortcut.days !== undefined) {
+            if (shortcut.date) {
                 this.focusedDate = this.shortcutDay(shortcut)
-                this.state = this.focusedDate.format('YYYY-MM-DD')
+                this.state = shortcut.date
             }
             if (shortcut.time) {
                 const time = shortcut.time.split(':')
-                tokens.forEach((token, i) => this.digits[token] = +(time[i] ?? 0))
+                tokens.forEach((token, i) => this.digits[token] = +time[i])
+                this.timeChosen = true
             }
             this.yearCursor = this.monthCursor = null
-            if (calendar && !this.state && !this.onTime) this.timeChosen = true
-            else this.showTime()
+            if (!calendar || this.state || this.onTime) this.showTime(this.timeChosen)
         },
         useNow() {
             this.digits = now()
@@ -198,6 +198,7 @@ export default function timeWheels(steps, zone, calendar = null, locale = null) 
             const row = rows.get(track)
             if (!row || !track.clientHeight || !this.onTime || !this.isPanelOpen) return
             const index = Math.max(2, Math.min(track.children.length - 3, Math.round(track.scrollTop / row.height) + 2))
+            if (index !== row.index) this.timeChosen = true
             highlight(track, index)
             this.digits[track.dataset.token] = row.options[index % row.options.length]
         },
@@ -217,6 +218,7 @@ export default function timeWheels(steps, zone, calendar = null, locale = null) 
             this.bufferedDigit = ''
             track.focus({ preventScroll: true })
             this.digits[track.dataset.token] = row.options[index]
+            this.timeChosen = true
             position(track, row.middle + index)
         },
         wheelKey(event) {
@@ -252,6 +254,7 @@ export default function timeWheels(steps, zone, calendar = null, locale = null) 
             event.preventDefault()
             index = (index + list.length) % list.length
             this.digits[token] = list[index]
+            this.timeChosen = true
             position(track, row.middle + index)
             if (advance) move(1)
         },

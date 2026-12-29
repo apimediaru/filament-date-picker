@@ -59,9 +59,9 @@ export default function dateEditor({
             return clock.format(new Date())
         },
 
-        shortcutDay({ days }) {
+        shortcutDay({ date: shortcutDate }) {
             if (!date) return null
-            return days === undefined ? this.getSelectedDate() : this.getToday().add(days, 'day')
+            return shortcutDate === undefined ? this.getSelectedDate() : window.dayjs.utc(shortcutDate).locale(this.focusedDate?.locale())
         },
 
         shortcutDisabled(shortcut, day = this.shortcutDay(shortcut)) {
@@ -81,7 +81,7 @@ export default function dateEditor({
 
             this.monthCursor = this.yearCursor = null
             this.focusedDate = day
-            this.pick(day.format('YYYY-MM-DD'))
+            this.pick(shortcut.date)
             if (closeOnDateSelection) this.closePanel(true)
         },
 

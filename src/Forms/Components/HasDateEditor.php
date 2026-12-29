@@ -11,11 +11,11 @@ use InvalidArgumentException;
 
 trait HasDateEditor
 {
+    use HasShortcuts;
+
     protected bool|Closure $shouldShowDaysOutsideCurrentMonth = true;
 
     protected int|Closure|null $fixedWeekNumber = 6;
-
-    protected array|Closure $shortcuts = [];
 
     protected function setUp(): void
     {
@@ -37,44 +37,6 @@ trait HasDateEditor
                 'date' => 'Проверьте дату.',
                 'date_format' => 'Заполните поле полностью и проверьте введённое значение.',
             ]);
-    }
-
-    /**
-     * Days are relative to today in the field timezone. Omitted parts keep their value.
-     *
-     * @param  array<string, array{days?: int, time?: string}>|Closure  $shortcuts
-     */
-    public function shortcuts(array|Closure $shortcuts): static
-    {
-        $this->shortcuts = $shortcuts;
-
-        return $this;
-    }
-
-    /** @return array<string, array{days?: int, time?: string}> */
-    public function getShortcuts(): array
-    {
-        $shortcuts = $this->evaluate($this->shortcuts);
-
-        foreach ($shortcuts as $label => $shortcut) {
-            if (blank($label) || ! is_array($shortcut) || ! $shortcut || array_diff(array_keys($shortcut), ['days', 'time'])) {
-                throw new InvalidArgumentException('Each shortcut needs a label and a day offset or time.');
-            }
-
-            if (array_key_exists('days', $shortcut) && (! $this->hasDate() || ! is_int($shortcut['days']))) {
-                throw new InvalidArgumentException("Shortcut [{$label}] requires a date field and an integer day offset.");
-            }
-
-            if (array_key_exists('time', $shortcut)) {
-                $time = $shortcut['time'];
-                if (! $this->hasTime() || ! is_string($time) || ! preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/D', $time)
-                    || (! $this->hasSeconds() && strlen($time) > 5)) {
-                    throw new InvalidArgumentException("Shortcut [{$label}] requires a time field and a valid 24-hour time at the field precision.");
-                }
-            }
-        }
-
-        return $shortcuts;
     }
 
     private function editorTimezone(): string
