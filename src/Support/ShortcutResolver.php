@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Carbon\CarbonInterval;
 use Carbon\CarbonTimeZone;
+use Closure;
 use DateTimeInterface;
 use Exception;
 use InvalidArgumentException;
@@ -16,9 +17,16 @@ final class ShortcutResolver
 
     public function __construct(private readonly string $locale) {}
 
-    /** @return list<array{label: string, parts: array{date?: string, time?: string}}> */
-    public function resolve(array $shortcuts, string $field, CarbonImmutable $now, bool $hasDate, bool $hasTime, bool $hasSeconds): array
-    {
+    /** @return list<array{label: string, preview: ?string, parts: array{date?: string, time?: string}}> */
+    public function resolve(
+        array $shortcuts,
+        string $field,
+        CarbonImmutable $now,
+        bool $hasDate,
+        bool $hasTime,
+        bool $hasSeconds,
+        bool|string|Closure $preview = false,
+    ): array {
         $resolved = [];
         foreach ($shortcuts as $key => $shortcut) {
             $error = "Shortcut [{$key}] for field [{$field}]";
@@ -59,8 +67,17 @@ final class ShortcutResolver
             if ($hasTime && (! $hasDate || $expression === null || ! $this->isDateOnly($expression, $parsed))) {
                 $parts['time'] = $value->format($hasSeconds ? 'H:i:s' : 'H:i');
             }
+            $value = $value->locale($this->locale);
+            $label = is_string($key) ? $key : $this->automaticLabel($expression, $value, $parts, $hasSeconds);
+            $previewLabel = match (true) {
+                $preview === false => null,
+                $preview === true => $this->automaticPreview($value, $parts, $value->year !== $now->year, $hasSeconds),
+                $preview instanceof Closure => $preview($value->toMutable()),
+                default => $value->translatedFormat($preview),
+            };
             $resolved[] = [
-                'label' => is_string($key) ? $key : $this->automaticLabel($expression, $value, $parts, $hasSeconds),
+                'label' => $label,
+                'preview' => $preview === true && $previewLabel === $label ? null : $previewLabel,
                 'parts' => $parts,
             ];
         }
@@ -72,7 +89,7 @@ final class ShortcutResolver
     {
         $word = strtolower($expression ?? '');
         if (in_array($word, ['today', 'tomorrow', 'yesterday'], true)) {
-            $label = $value->locale($this->locale)->getTranslationMessage("diff_{$word}");
+            $label = $value->getTranslationMessage("diff_{$word}");
             if ($label !== null) {
                 return rtrim($label, ',');
             }
@@ -106,7 +123,20 @@ final class ShortcutResolver
             $format[] = $hasSeconds ? 'LTS' : 'LT';
         }
 
-        return $value->locale($this->locale)->isoFormat(implode(' ', $format));
+        return $value->isoFormat(implode(' ', $format));
+    }
+
+    private function automaticPreview(CarbonImmutable $value, array $parts, bool $showYear, bool $hasSeconds): string
+    {
+        $format = [];
+        if (isset($parts['date'])) {
+            $format[] = $showYear ? 'D MMM YYYY' : 'D MMM';
+        }
+        if (isset($parts['time'])) {
+            $format[] = $hasSeconds ? 'LTS' : 'LT';
+        }
+
+        return $value->isoFormat(implode(' ', $format));
     }
 
     private function hasInvalidDateOrTime(array $parsed, CarbonImmutable $now): bool

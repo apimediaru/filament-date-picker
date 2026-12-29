@@ -3,6 +3,7 @@
 namespace ApiMedia\FilamentDatePicker\Forms\Components;
 
 use ApiMedia\FilamentDatePicker\Support\ShortcutResolver;
+use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Closure;
 use DateTimeInterface;
@@ -13,15 +14,21 @@ trait HasShortcuts
     /** @var array<array-key, string|DateTimeInterface|Closure|null>|Closure */
     protected array|Closure $shortcuts = [];
 
+    protected bool|string|Closure $shortcutPreview = false;
+
     /** @param array<array-key, string|DateTimeInterface|Closure|null>|Closure $shortcuts */
-    public function shortcuts(array|Closure $shortcuts): static
-    {
+    public function shortcuts(
+        array|Closure $shortcuts,
+        bool|Closure $live = false,
+        bool|string|Closure $preview = false,
+    ): static {
         $this->shortcuts = $shortcuts;
+        $this->shortcutPreview = $preview;
 
         return $this;
     }
 
-    /** @return list<array{label: string, parts: array{date?: string, time?: string}}> */
+    /** @return list<array{label: string, preview: ?string, parts: array{date?: string, time?: string}}> */
     public function getShortcuts(): array
     {
         $shortcuts = $this->evaluate($this->shortcuts);
@@ -46,6 +53,8 @@ trait HasShortcuts
             }
         }
 
+        $preview = $this->shortcutPreview;
+
         return (new ShortcutResolver(app()->getLocale()))->resolve(
             $shortcuts,
             $this->getName(),
@@ -53,6 +62,7 @@ trait HasShortcuts
             $this->hasDate(),
             $this->hasTime(),
             $this->hasSeconds(),
+            $preview instanceof Closure ? fn (Carbon $date) => $this->evaluate($preview, ['date' => $date]) : $preview,
         );
     }
 

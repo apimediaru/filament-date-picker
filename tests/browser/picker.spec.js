@@ -126,12 +126,38 @@ test('time and day shortcuts can be combined from empty in either order', async 
         await button(picker, 'Открыть календарь').click()
         await button(picker, shortcuts[0]).click()
         await expect(button(picker, 'Готово')).toBeDisabled()
+        await expect(button(picker, shortcuts[0])).toHaveAttribute('aria-pressed', 'true')
+        await expect(button(picker, shortcuts[1])).toHaveAttribute('aria-pressed', 'false')
         await button(picker, shortcuts[1]).click()
+        for (const name of shortcuts) {
+            await expect(button(picker, name)).toHaveAttribute('aria-pressed', 'true')
+        }
         await expect(input(page, 'separate')).toHaveValue('')
         await button(picker, 'Готово').click()
         await expect(input(page, 'separate')).toHaveValue(dateLabel(tomorrow) + ' 18:00')
         await button(picker, 'Очистить').click()
     }
+})
+
+test('previews describe the keyboard control and matches follow manual input and static relative values', async ({ page }) => {
+    const renderedDay = await moscowRenderDate(page)
+    const tomorrow = new Date(Date.parse(renderedDay) + 86400000).toISOString().slice(0, 10)
+    await type(page, 'separate', dateLabel(tomorrow).replaceAll('.', '') + '0000')
+    await page.clock.setFixedTime(new Date('2030-01-15T12:00:00Z'))
+    const picker = field(page, 'separate')
+    await button(picker, 'Открыть календарь').click()
+    await expect(button(picker, 'Завтра')).toHaveAttribute('aria-pressed', 'true')
+    await expect(button(picker, 'Завтра в полночь')).toHaveAttribute('aria-pressed', 'true')
+    await expect(button(picker, 'В 18:00')).toHaveAttribute('aria-pressed', 'false')
+
+    const relative = button(picker, 'Напоминание через один час')
+    await expect(relative).toHaveAccessibleDescription(/\d{2}:\d{2}/)
+    const preview = await relative.getAttribute('aria-describedby')
+    await expect(picker.locator('[id="' + preview + '"]')).toBeVisible()
+    await relative.focus()
+    await relative.press('Enter')
+    await expect(relative).toHaveAttribute('aria-pressed', 'true')
+    await expect(picker.locator('.wheel-switch button').last()).toHaveText((await picker.locator('[id="' + preview + '"]').innerText()).slice(-5))
 })
 
 test('calendar shortcuts preserve time, explicit midnight replaces it, and dismissal keeps the confirmed value', async ({ page }) => {

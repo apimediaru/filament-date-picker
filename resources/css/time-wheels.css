@@ -1,4 +1,37 @@
 .fi-date-editor { scroll-margin-block: .75rem; }
+.fi-date-editor-shortcuts {
+    display: grid;
+    grid-template-columns: repeat(var(--shortcut-columns), minmax(0, 1fr));
+    gap: .375rem;
+    margin-top: .75rem;
+}
+.fi-date-editor-shortcuts > .fi-btn {
+    min-height: 2.25rem;
+    padding-inline: .375rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
+.fi-date-editor-shortcuts .fi-btn:focus-visible {
+    outline: 2px solid light-dark(var(--primary-700), var(--primary-400));
+    outline-offset: -2px;
+}
+.fi-date-editor-shortcut-preview {
+    display: block;
+    font-size: .75rem;
+    line-height: 1.25;
+    font-weight: 400;
+}
+.fi-date-editor-shortcuts .fi-btn[aria-pressed=false] .fi-date-editor-shortcut-preview {
+    color: light-dark(var(--gray-600), var(--gray-300));
+}
+@media (max-width: 30rem) {
+    .fi-date-editor-shortcuts { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse) {
+    .fi-date-editor-shortcuts > .fi-btn { min-height: 2.75rem; }
+}
+
 .wheel-panel.fi-fo-date-time-picker-panel {
     --muted: light-dark(var(--gray-600), var(--gray-400));
     --line: light-dark(var(--gray-200), var(--gray-800));

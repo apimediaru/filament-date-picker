@@ -77,6 +77,11 @@ export default function dateEditor({
             return clock.format(new Date())
         },
 
+        shortcutMatches({ date: shortcutDate, time: shortcutTime }) {
+            return (shortcutDate === undefined || shortcutDate === this.selectedDay)
+                && (shortcutTime === undefined || (this.timeChosen && shortcutTime === this.timeLabel))
+        },
+
         shortcutDay({ date: shortcutDate }) {
             if (!date) return null
             return shortcutDate === undefined ? this.getSelectedDate() : window.dayjs.utc(shortcutDate).locale(this.focusedDate?.locale())

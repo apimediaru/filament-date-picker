@@ -1,15 +1,27 @@
 @if ($shortcuts)
-    <div role="group" aria-label="Быстрый выбор"
-        style="display:flex;flex-wrap:wrap;contain:inline-size;margin-top:.75rem;
-            --shortcut-gap:.375rem;gap:var(--shortcut-gap);--columns:{{ in_array(count($shortcuts), [2, 4]) ? 2 : 3 }}">
+    @php
+        $hasPreview = (bool) array_filter(array_column($shortcuts, 'preview'), 'filled');
+        $columns = $hasPreview || count($shortcuts) === 4 ? 2 : 3;
+    @endphp
+    <div class="fi-date-editor-shortcuts" role="group" aria-label="Быстрый выбор"
+        style="--shortcut-columns:{{ min($columns, count($shortcuts)) }}">
         @foreach ($shortcuts as $shortcut)
-            <x-filament::button size="sm" color="gray" type="button"
-                style="flex:1 1 max-content;max-width:100%;min-height:2.25rem;padding-inline:.25rem;
-                    min-width:calc((100% + var(--shortcut-gap)) / var(--columns) - var(--shortcut-gap));
-                    white-space:normal;overflow-wrap:anywhere;text-wrap:balance"
+            <x-filament::button size="sm" color="primary" type="button"
                 x-bind:disabled="isPanelOpen && shortcutDisabled({{ Js::from($shortcut['parts']) }})"
+                x-bind:aria-pressed="shortcutMatches({{ Js::from($shortcut['parts']) }}).toString()"
                 x-on:click="applyShortcut({{ Js::from($shortcut['parts']) }})"
-            >{{ $shortcut['label'] }}</x-filament::button>
+                :aria-label="$shortcut['label']"
+                :aria-describedby="filled($shortcut['preview']) ? $id.'-shortcut-preview-'.$loop->index : null"
+            >
+                <span>
+                    {{ $shortcut['label'] }}
+                    @if (filled($shortcut['preview']))
+                        <span class="fi-date-editor-shortcut-preview" id="{{ $id }}-shortcut-preview-{{ $loop->index }}">
+                            {{ $shortcut['preview'] }}
+                        </span>
+                    @endif
+                </span>
+            </x-filament::button>
         @endforeach
     </div>
 @endif

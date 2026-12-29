@@ -111,7 +111,8 @@ final class Examples extends Page
                         'В 10:00' => '10:00',
                         'В 18:00' => '18:00',
                         'Завтра в полночь' => 'tomorrow 00:00',
-                    ]),
+                        'Напоминание через один час' => '+1 hour',
+                    ], preview: true),
                 DateTimePicker::make('midnight')
                     ->label('Переход через полночь')
                     ->helperText('Проверьте, на какой день попадёт срок в UTC.')
