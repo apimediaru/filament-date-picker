@@ -83,6 +83,35 @@ test('date shortcuts stay fixed across Moscow midnight without Livewire requests
     expect(requests).toEqual([])
 })
 
+test('live shortcuts send one request per open and click and keep the draft until confirmation', async ({ page }) => {
+    await page.goto('/examples?wheels=1')
+    const picker = field(page, 'reminder')
+    const trigger = button(picker, 'Открыть календарь')
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await type(page, 'reminder', '150120271215')
+
+    const calls = []
+    page.on('request', request => {
+        if (request.method() !== 'POST') return
+        calls.push(...request.postDataJSON().components.flatMap(component => component.calls))
+    })
+
+    await trigger.click()
+    await expect.poll(() => calls.length, { timeout: 2000 }).toBe(1)
+    await button(picker, 'В 18:00').click()
+    await expect(button(picker, '18:00')).toBeVisible()
+    await button(picker, 'Продлить на день').click()
+    await expect(button(picker, '16 янв. 2027')).toBeVisible()
+    await expect(input(page, 'reminder')).toHaveValue('15.01.2027 12:15')
+    await button(picker, 'Отмена').click()
+    await expect(input(page, 'reminder')).toHaveValue('15.01.2027 12:15')
+    expect(calls.map(call => call.method)).toEqual(Array(3).fill('callSchemaComponentMethod'))
+    expect(calls[2].params[2]).toEqual({
+        id: expect.any(String),
+        draft: { date: '2027-01-15', time: '18:00' },
+    })
+})
+
 test('in a Helsinki browser only the Moscow timestamp shifts to UTC', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2027-01-14T21:15:00Z'))
     const picker = field(page, 'favorite')

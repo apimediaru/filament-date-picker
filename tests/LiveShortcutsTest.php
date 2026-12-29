@@ -1,0 +1,133 @@
+<?php
+
+namespace ApiMedia\FilamentDatePicker\Tests;
+
+use ApiMedia\FilamentDatePicker\Forms\Components\DateTimePicker;
+use Carbon\Carbon;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Concerns\InteractsWithSchemas;
+use Filament\Schemas\Contracts\HasSchemas;
+use Filament\Schemas\Schema;
+use Livewire\Component;
+use Livewire\Livewire;
+use Orchestra\Testbench\Concerns\WithWorkbench;
+use Orchestra\Testbench\TestCase;
+use PHPUnit\Framework\Attributes\Test;
+
+final class LiveShortcutsTest extends TestCase
+{
+    use WithWorkbench;
+
+    protected $enablesPackageDiscoveries = true;
+
+    #[Test]
+    public function opening_resolves_the_list_again_in_the_field_timezone(): void
+    {
+        $this->travelTo(Carbon::parse('2027-01-15 17:00 UTC'));
+        $form = Livewire::test(LiveShortcutsForm::class);
+        $field = $form->instance()->form->getComponent('deadline');
+        $this->assertSame(['date' => '2027-01-15', 'time' => '21:00'], $field->getShortcuts()[0]['parts']);
+
+        $this->travelTo(Carbon::parse('2027-01-15 20:30 UTC'));
+        $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts')
+            ->assertReturned(fn ($result) => $result['shortcuts'][0]['parts'] === ['date' => '2027-01-16', 'time' => '00:30'])
+            ->assertSet('data.deadline', null);
+    }
+
+    #[Test]
+    public function clicking_recalculates_relative_time_and_uses_the_incomplete_draft_without_writing_state(): void
+    {
+        $this->travelTo(Carbon::parse('2027-01-15 10:00 Europe/Moscow'));
+        $form = Livewire::test(LiveShortcutsForm::class);
+        $field = $form->instance()->form->getComponent('deadline');
+        $this->assertSame('11:00', $field->getShortcuts()[0]['parts']['time']);
+        $this->assertSame('11:00', $form->instance()->form->getComponent('static')->getShortcuts()[0]['parts']['time']);
+
+        $opened = [];
+        $this->travelTo(Carbon::parse('2027-01-15 12:00 Europe/Moscow'));
+        $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts')
+            ->assertReturned(function ($result) use (&$opened) {
+                $opened = $result['shortcuts'];
+
+                return $opened[0]['parts']['time'] === '13:00';
+            });
+
+        $this->travelTo(Carbon::parse('2027-01-15 12:05 Europe/Moscow'));
+        $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts', [
+            'id' => $opened[0]['id'], 'draft' => ['date' => null, 'time' => null],
+        ])->assertReturned(fn ($result) => $result['applied']['parts'] === ['date' => '2027-01-15', 'time' => '13:05']);
+
+        $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts', [
+            'id' => $opened[1]['id'], 'draft' => ['date' => '2027-01-20', 'time' => null],
+        ])->assertReturned(fn ($result) => $result['applied']['parts'] === ['date' => '2027-01-21', 'time' => '12:05'])
+            ->assertSet('data.deadline', null);
+    }
+
+    #[Test]
+    public function a_stale_action_is_never_replaced_by_a_neighbour_with_the_same_label(): void
+    {
+        $this->travelTo(Carbon::parse('2027-01-15 12:00 Europe/Moscow'));
+        $form = Livewire::test(LiveShortcutsForm::class);
+        $key = $form->instance()->form->getComponent('deadline')->getKey();
+        $opened = [];
+        $form->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts')
+            ->assertReturned(function ($result) use (&$opened) {
+                $opened = $result['shortcuts'];
+
+                return $opened[0]['label'] === $opened[2]['label'];
+            });
+
+        $click = ['id' => $opened[0]['id'], 'draft' => ['date' => null, 'time' => null]];
+        $form->set('data.phase', 'reordered')
+            ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', $click)
+            ->assertReturned(fn ($result) => $result['applied']['id'] === $click['id']
+                && $result['shortcuts'][1]['id'] === $click['id']);
+
+        $form->set('data.phase', 'removed')
+            ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', $click)
+            ->assertReturned(fn ($result) => $result['applied'] === null && count($result['shortcuts']) === 1);
+
+        $form->set('data.phase', 'limited')
+            ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', $click)
+            ->assertReturned(fn ($result) => $result['applied'] === null && $result['shortcuts'][0]['id'] === $click['id']);
+
+        $form->set('data.phase', 'null')
+            ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', ['id' => $opened[1]['id']])
+            ->assertReturned(fn ($result) => $result['applied'] === null && count($result['shortcuts']) === 2)
+            ->assertSet('data.deadline', null);
+
+        $form->set('data.enabled', false)
+            ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', $click)
+            ->assertReturned(['shortcuts' => [], 'applied' => null]);
+    }
+}
+
+final class LiveShortcutsForm extends Component implements HasSchemas
+{
+    use InteractsWithSchemas;
+
+    public array $data = ['deadline' => null, 'enabled' => true, 'phase' => null];
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->statePath('data')->components([
+            DateTimePicker::make('deadline')->timezone('Europe/Moscow')
+                ->maxDate(fn (Get $get) => $get('phase') === 'limited' ? '2027-01-15 12:30' : null)
+                ->shortcuts(function (Get $get): array {
+                    $extend = fn (Carbon $date, Get $get) => $get('phase') === 'null' ? null : $date->addDay();
+
+                    return match ($get('phase')) {
+                        'reordered' => ['+01 hour', '+1 hour', 'Extend' => $extend],
+                        'removed' => ['+01 hour'],
+                        default => ['+1 hour', 'Extend' => $extend, '+01 hour'],
+                    };
+                }, live: fn (Get $get) => $get('enabled')),
+            DateTimePicker::make('static')->timezone('Europe/Moscow')->shortcuts(['+1 hour']),
+        ]);
+    }
+
+    public function render(): string
+    {
+        return '<div>{{ $this->form }}</div>';
+    }
+}

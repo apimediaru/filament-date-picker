@@ -5,7 +5,7 @@ let calendarRegistered = false
 // Keep drafts as civil fields. Only Filament converts a complete timestamp to storage time.
 export default function dateEditor({
     format, zone, steps, calendarSrc, wheelSrc, showDaysOutsideCurrentMonth, fixedWeekNumber, min, max, disabledDates, closeOnDateSelection,
-}, value) {
+}, value, shortcuts) {
     if (calendarSrc && !calendarRegistered) {
         window.Alpine.asyncData('filamentWheelCalendar', async () => {
             const [{ default: wheels }, { default: calendar }] = await Promise.all([import(wheelSrc), import(calendarSrc)])
@@ -65,6 +65,11 @@ export default function dateEditor({
         firstYear: 1,
         index: 0,
         buffer: '',
+        shortcuts,
+        shortcutLimits: { min, max, disabledDates },
+        shortcutPanelVersion: 0,
+        shortcutPending: false,
+        shortcutError: false,
 
         init() {
             this.read(this.value)
@@ -83,6 +88,7 @@ export default function dateEditor({
         },
 
         selectionDisabled({ date: day = this.state, time: at = this.timeChosen ? this.timeLabel : null }, checkSteps = false) {
+            const { min, max, disabledDates } = this.shortcutLimits
             if (date && day) {
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000-')
                     || this.shortcutDay(day).format('YYYY-MM-DD') !== day || disabledDates.includes(day)
@@ -104,6 +110,48 @@ export default function dateEditor({
 
         shortcutDisabled(shortcut, invalidLocalTime = false) {
             return invalidLocalTime || this.selectionDisabled(shortcut, true)
+        },
+
+        shortcutDraft() {
+            return { date: this.state ?? null, time: this.timeChosen ? this.timeLabel : null }
+        },
+
+        shortcutPanelChanged(isOpen) {
+            this.shortcutPanelVersion++
+            this.shortcutPending = this.shortcutError = false
+            if (isOpen) this.requestShortcuts()
+        },
+
+        chooseShortcut(shortcut) {
+            if (shortcut.id && !this.shortcutDisabled(shortcut.parts, shortcut.invalidLocalTime)) this.requestShortcuts(shortcut.id)
+        },
+
+        async requestShortcuts(id = null) {
+            if (this.shortcutPending || !this.isPanelOpen) return
+
+            const version = this.shortcutPanelVersion
+            const draft = this.shortcutDraft()
+            const isCurrentPanel = () => this.$root.isConnected && this.isPanelOpen && version === this.shortcutPanelVersion
+            this.shortcutPending = true
+            this.shortcutError = false
+
+            try {
+                const result = await this.$callSchemaComponentMethod('resolveLiveShortcuts', { id, draft })
+                const current = this.shortcutDraft()
+                if (!isCurrentPanel() || current.date !== draft.date || current.time !== draft.time) return
+                if (!result) {
+                    this.shortcutError = true
+                    return
+                }
+
+                this.shortcuts = result.shortcuts
+                if (result.limits) this.shortcutLimits = result.limits
+                if (result.applied) this.applyShortcut(result.applied.parts, result.applied.invalidLocalTime)
+            } catch {
+                if (isCurrentPanel()) this.shortcutError = true
+            } finally {
+                if (isCurrentPanel()) this.shortcutPending = false
+            }
         },
 
         applyShortcut(shortcut, invalidLocalTime) {

@@ -8,23 +8,68 @@ use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
+use Filament\Support\Components\Attributes\Exposed;
 use InvalidArgumentException;
+use Livewire\Attributes\Renderless;
+use ReflectionFunction;
+use Throwable;
 
 trait HasShortcuts
 {
     /** @var array<array-key, string|DateTimeInterface|Closure|null>|Closure */
     protected array|Closure $shortcuts = [];
 
+    protected bool|Closure $hasLiveShortcuts = false;
+
     /** @param array<array-key, string|DateTimeInterface|Closure|null>|Closure $shortcuts */
-    public function shortcuts(array|Closure $shortcuts): static
+    public function shortcuts(array|Closure $shortcuts, bool|Closure $live = false): static
     {
         $this->shortcuts = $shortcuts;
+        $this->hasLiveShortcuts = $live;
 
         return $this;
     }
 
+    public function hasLiveShortcuts(): bool
+    {
+        return (bool) $this->evaluate($this->hasLiveShortcuts);
+    }
+
+    #[Exposed]
+    #[Renderless]
+    public function resolveLiveShortcuts(?string $id = null, array $draft = []): array
+    {
+        if (! $this->hasLiveShortcuts() || $this->isDisabled() || $this->isReadOnly() || $this->isHidden()) {
+            return ['shortcuts' => [], 'applied' => null];
+        }
+
+        $shortcuts = $this->resolveShortcuts($draft, live: true);
+        $matches = $id === null ? [] : array_values(array_filter(
+            $shortcuts,
+            static fn (array $shortcut): bool => $shortcut['id'] === $id,
+        ));
+        $applied = count($matches) === 1 && ! $this->isShortcutDisabled($matches[0], $draft)
+            ? $matches[0]
+            : null;
+
+        return [
+            'shortcuts' => $shortcuts,
+            'applied' => $applied,
+            'limits' => [
+                'min' => $this->getDateLimitForInput($this->getMinDate()),
+                'max' => $this->getDateLimitForInput($this->getMaxDate(), isMaximum: true),
+                'disabledDates' => $this->getDisabledDates(),
+            ],
+        ];
+    }
+
     /** @return list<array{label: string, parts: array{date?: string, time?: string}, invalidLocalTime?: true}> */
     public function getShortcuts(): array
+    {
+        return $this->resolveShortcuts(null, $this->hasLiveShortcuts());
+    }
+
+    private function resolveShortcuts(?array $draft, bool $live): array
     {
         $shortcuts = $this->evaluate($this->shortcuts);
         if (! is_array($shortcuts)) {
@@ -37,10 +82,14 @@ trait HasShortcuts
 
         $now = now($this->editorTimezone())->toImmutable();
         $date = null;
+        $ids = [];
 
         foreach ($shortcuts as $key => $shortcut) {
+            if ($live) {
+                $ids[$key] = $this->getShortcutId($shortcut);
+            }
             if ($shortcut instanceof Closure) {
-                $date ??= $this->getShortcutSelection($now);
+                $date ??= $this->getShortcutSelection($now, $draft);
                 $shortcuts[$key] = $this->evaluate($shortcut, [
                     'now' => $now->toMutable(),
                     'date' => $date->toMutable(),
@@ -55,7 +104,31 @@ trait HasShortcuts
             $this->hasDate(),
             $this->hasTime(),
             $this->hasSeconds(),
+            $ids,
         );
+    }
+
+    private function getShortcutId(mixed $shortcut): ?string
+    {
+        if ($shortcut instanceof Closure) {
+            $definition = new ReflectionFunction($shortcut);
+            // Use the configured action, before its result changes with the clock or draft.
+            $shortcut = [
+                $definition->getClosureCalledClass()?->getName(),
+                $definition->getFileName(),
+                $definition->getName(),
+                $definition->getStartLine(),
+                $definition->getEndLine(),
+                $definition->getClosureUsedVariables(),
+            ];
+        }
+
+        try {
+            return hash('sha256', serialize($shortcut));
+        } catch (Throwable) {
+            // A definition that cannot be identified across requests cannot be applied safely.
+            return null;
+        }
     }
 
     /**
@@ -119,23 +192,25 @@ trait HasShortcuts
         return $local->format('Y-m-d H:i:s') !== $stamp || ($min && $stamp < $min) || ($max && $stamp > $max);
     }
 
-    private function getShortcutSelection(CarbonImmutable $now): CarbonImmutable
+    private function getShortcutSelection(CarbonImmutable $now, ?array $draft): CarbonImmutable
     {
-        // The editor stores civil values, including placeholders for incomplete input.
-        // getState() casts them to the storage timezone and expects a complete value.
-        $state = $this->hasContainer() ? $this->getRawState() : null;
-        if (! is_string($state)) {
-            return $now;
+        if ($draft === null) {
+            // Raw state is civil time and may contain placeholders for incomplete input.
+            $state = $this->hasContainer() ? $this->getRawState() : null;
+            $parts = is_string($state) ? explode(' ', $state, 2) : [];
+            $draft = ['date' => $parts[0] ?? null, 'time' => $parts[1] ?? $parts[0] ?? null];
         }
 
+        $dayPart = $draft['date'] ?? null;
         $day = null;
-        if ($this->hasDate() && preg_match('/^(\d{4})-(\d{2})-(\d{2})(?= |\z)/', $state, $date)
+        if ($this->hasDate() && is_string($dayPart) && preg_match('/^(\d{4})-(\d{2})-(\d{2})\z/', $dayPart, $date)
             && checkdate((int) $date[2], (int) $date[3], (int) $date[1])) {
             $day = $date[0];
         }
 
+        $timePart = $draft['time'] ?? null;
         $time = null;
-        if ($this->hasTime() && preg_match('/(?:^| )((?:[01]\d|2[0-3]):[0-5]\d)(?::([0-5]\d))?\z/', $state, $clock)
+        if ($this->hasTime() && is_string($timePart) && preg_match('/^((?:[01]\d|2[0-3]):[0-5]\d)(?::([0-5]\d))?\z/', $timePart, $clock)
             && (! $this->hasSeconds() || isset($clock[2]))) {
             $time = $clock[1].':'.($clock[2] ?? '00').'.000000';
         }

@@ -5,6 +5,7 @@ namespace ApiMedia\FilamentDatePicker\Workbench;
 use ApiMedia\FilamentDatePicker\Forms\Components\DatePicker;
 use ApiMedia\FilamentDatePicker\Forms\Components\DateTimePicker;
 use ApiMedia\FilamentDatePicker\Forms\Components\TimePicker;
+use Carbon\Carbon;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -53,6 +54,12 @@ final class Examples extends Page
                             '+3 дня' => '+3 days',
                         ]),
                     DateTimePicker::make('exact')->label('Точное время окончания')->seconds(),
+                    DateTimePicker::make('reminder')->label('Напоминание')
+                        ->shortcuts([
+                            'Через час' => '+1 hour',
+                            'В 18:00' => '18:00',
+                            'Продлить на день' => fn (Carbon $date) => $date->addDay(),
+                        ], live: true),
                     DateTimePicker::make('meeting')->label('Шаг 5 минут')->minutesStep(5)
                         ->shortcuts([
                             'Завтра в 10:00' => 'tomorrow 10:00',

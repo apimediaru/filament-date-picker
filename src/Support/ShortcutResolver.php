@@ -17,7 +17,7 @@ final class ShortcutResolver
     public function __construct(private readonly string $locale) {}
 
     /** @return list<array{label: string, parts: array{date?: string, time?: string}, invalidLocalTime?: true}> */
-    public function resolve(array $shortcuts, string $field, CarbonImmutable $now, bool $hasDate, bool $hasTime, bool $hasSeconds): array
+    public function resolve(array $shortcuts, string $field, CarbonImmutable $now, bool $hasDate, bool $hasTime, bool $hasSeconds, array $ids = []): array
     {
         $resolved = [];
         foreach ($shortcuts as $key => $shortcut) {
@@ -69,6 +69,7 @@ final class ShortcutResolver
                 $parts['time'] = $value->format($hasSeconds ? 'H:i:s' : 'H:i');
             }
             $resolved[] = [
+                ...(array_key_exists($key, $ids) ? ['id' => $ids[$key]] : []),
                 'label' => is_string($key) ? $key : $this->automaticLabel($expression, $value, $parts, $hasSeconds),
                 'parts' => $parts,
                 ...($invalidLocalTime ? ['invalidLocalTime' => true] : []),

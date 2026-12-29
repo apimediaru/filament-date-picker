@@ -4,6 +4,7 @@
     $id = $field->getId();
     $path = $field->getStatePath();
     $locked = $field->isDisabled() || $field->isReadOnly();
+    $liveShortcuts = ! $locked && $field->hasLiveShortcuts();
     $shortcuts = $locked ? [] : $field->getShortcuts();
     $format = $field->getDisplayFormat();
     $options = [
@@ -12,6 +13,7 @@
         'min' => $min,
         'max' => $max,
         'disabledDates' => $field->getDisabledDates(),
+        'liveShortcuts' => $liveShortcuts,
         'closeOnDateSelection' => $field->shouldCloseOnDateSelection(),
         'showDaysOutsideCurrentMonth' => $field->shouldShowDaysOutsideCurrentMonth(),
         'fixedWeekNumber' => $field->getFixedWeekNumber(),
@@ -25,8 +27,8 @@
 <div
     x-load
     x-load-src="{{ FilamentAsset::getAlpineComponentSrc('date-editor', 'apimediaru/filament-date-picker') }}"
-    x-data="dateEditor({{ Js::from($options) }}, $wire.{{ $field->applyStateBindingModifiers("\$entangle('{$path}')") }})"
-    wire:key="{{ $field->getLivewireKey() }}.{{ md5(serialize([$options, $locked, $shortcuts])) }}"
+    x-data="dateEditor({{ Js::from($options) }}, $wire.{{ $field->applyStateBindingModifiers("\$entangle('{$path}')") }}, {{ Js::from($liveShortcuts ? $shortcuts : []) }})"
+    wire:key="{{ $field->getLivewireKey() }}.{{ md5(serialize([$options, $locked, $liveShortcuts ? [] : $shortcuts])) }}"
     {{ $field->getExtraAlpineAttributeBag()->class(['fi-date-editor']) }}
     style="display:flex;align-items:center;width:100%;min-width:0;padding-inline-end:.125rem"
 >
