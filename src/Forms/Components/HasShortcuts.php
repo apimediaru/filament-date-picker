@@ -31,7 +31,7 @@ trait HasShortcuts
             return [];
         }
 
-        return (new ShortcutResolver)->resolve(
+        return (new ShortcutResolver(app()->getLocale()))->resolve(
             $shortcuts,
             $this->getName(),
             now($this->editorTimezone())->toImmutable(),
