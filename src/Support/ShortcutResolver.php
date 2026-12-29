@@ -4,6 +4,7 @@ namespace ApiMedia\FilamentDatePicker\Support;
 
 use Carbon\CarbonImmutable;
 use Carbon\CarbonTimeZone;
+use DateTimeInterface;
 use Exception;
 use InvalidArgumentException;
 
@@ -13,32 +14,43 @@ final class ShortcutResolver
     public function resolve(array $shortcuts, string $field, CarbonImmutable $now, bool $hasDate, bool $hasTime, bool $hasSeconds): array
     {
         $resolved = [];
-        foreach ($shortcuts as $key => $expression) {
+        foreach ($shortcuts as $key => $shortcut) {
             $error = "Shortcut [{$key}] for field [{$field}]";
             if (is_string($key) && trim($key) === '') {
                 throw new InvalidArgumentException("{$error} requires a non-empty label.");
             }
-            if (! is_string($expression) || trim($expression) === '') {
-                throw new InvalidArgumentException("{$error} requires a non-empty Carbon expression.");
+            if ($shortcut === null) {
+                continue;
             }
+            if ($shortcut instanceof DateTimeInterface) {
+                $expression = null;
+                $value = CarbonImmutable::instance($shortcut)->setTimezone($now->getTimezone());
+            } else {
+                if (! is_string($shortcut)) {
+                    throw new InvalidArgumentException("{$error} has unsupported value type [".get_debug_type($shortcut).']. Expected a Carbon expression, DateTimeInterface object, or null.');
+                }
 
-            $expression = trim($expression);
-            $parsed = date_parse($expression);
-            if ($parsed['error_count'] || $this->hasInvalidDateOrTime($parsed, $now)) {
-                throw new InvalidArgumentException("{$error} has an invalid Carbon expression [{$expression}].");
-            }
+                $expression = trim($shortcut);
+                if ($expression === '') {
+                    throw new InvalidArgumentException("{$error} requires a non-empty Carbon expression.");
+                }
+                $parsed = date_parse($expression);
+                if ($parsed['error_count'] || $this->hasInvalidDateOrTime($parsed, $now)) {
+                    throw new InvalidArgumentException("{$error} has an invalid Carbon expression [{$expression}].");
+                }
 
-            try {
-                $value = $this->parse($expression, $parsed, $now);
-            } catch (Exception $exception) {
-                throw new InvalidArgumentException("{$error} has an invalid Carbon expression [{$expression}].", previous: $exception);
+                try {
+                    $value = $this->parse($expression, $parsed, $now);
+                } catch (Exception $exception) {
+                    throw new InvalidArgumentException("{$error} has an invalid Carbon expression [{$expression}].", previous: $exception);
+                }
             }
 
             $parts = [];
-            if ($hasDate && (! $hasTime || ! preg_match('/^\d{2}:\d{2}(?::\d{2})?$/D', $expression))) {
+            if ($hasDate && (! $hasTime || $expression === null || ! preg_match('/^\d{2}:\d{2}(?::\d{2})?$/D', $expression))) {
                 $parts['date'] = $value->toDateString();
             }
-            if ($hasTime && (! $hasDate || ! $this->isDateOnly($expression, $parsed))) {
+            if ($hasTime && (! $hasDate || $expression === null || ! $this->isDateOnly($expression, $parsed))) {
                 $parts['time'] = $value->format($hasSeconds ? 'H:i:s' : 'H:i');
             }
             $resolved[] = [
