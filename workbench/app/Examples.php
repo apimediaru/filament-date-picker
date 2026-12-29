@@ -59,6 +59,18 @@ final class Examples extends Page
                             'В 18:30' => '18:30',
                             'В 02:30' => '02:30',
                         ]),
+                    DateTimePicker::make('berlin')->label('Переход на летнее время в Берлине')
+                        ->timezone('Europe/Berlin')
+                        ->minDate('2027-03-28 01:30')
+                        ->maxDate('2027-03-28 03:30')
+                        ->shortcuts([
+                            '28 марта' => '2027-03-28',
+                            '29 марта' => '2027-03-29',
+                            'В 01:15' => '01:15',
+                            'В 02:30' => '02:30',
+                            'В 03:30' => '03:30',
+                            '28 марта в 02:30' => '2027-03-28 02:30',
+                        ]),
                 ]),
             ]);
         }
@@ -91,6 +103,7 @@ final class Examples extends Page
                         'Сегодня' => 'today',
                         'Послезавтра' => '+2 days',
                         'Через неделю' => '+7 days',
+                        'Через восемь дней' => '+8 days',
                     ]),
             ]),
             Section::make('Дата и время')->icon('heroicon-o-calendar')->schema([
@@ -129,10 +142,15 @@ final class Examples extends Page
                     ->label('Шаг 15 минут')
                     ->helperText('Прокрутите минуты с шагом в четверть часа.')
                     ->minutesStep(15)
+                    ->minDate('09:15')
+                    ->maxDate('17:45')
                     ->shortcuts([
                         '09:15',
+                        '08:45',
                         '12:00',
-                        '17:45',
+                        '17:45' => '17:45:59',
+                        '18:00',
+                        '12:01',
                     ]),
                 TimePicker::make('precise')
                     ->label('С секундами')

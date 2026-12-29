@@ -17,7 +17,7 @@ final class ShortcutResolver
 
     public function __construct(private readonly string $locale) {}
 
-    /** @return list<array{label: string, preview: ?string, parts: array{date?: string, time?: string}}> */
+    /** @return list<array{label: string, preview: ?string, parts: array{date?: string, time?: string}, invalidLocalTime?: true}> */
     public function resolve(
         array $shortcuts,
         string $field,
@@ -36,6 +36,9 @@ final class ShortcutResolver
             if ($shortcut === null) {
                 continue;
             }
+
+            $timeOnly = false;
+            $gap = null;
             if ($shortcut instanceof DateTimeInterface) {
                 $expression = null;
                 $value = CarbonImmutable::instance($shortcut)->setTimezone($now->getTimezone());
@@ -53,15 +56,21 @@ final class ShortcutResolver
                     throw new InvalidArgumentException("{$error} has an invalid Carbon expression [{$expression}].");
                 }
 
+                $timeOnly = preg_match(self::CLOCK_EXPRESSION, $expression) === 1;
                 try {
-                    $value = $this->parse($expression, $parsed, $now);
+                    [$value, $gap] = $this->parse($expression, $parsed, $now, $timeOnly);
                 } catch (Exception $exception) {
                     throw new InvalidArgumentException("{$error} has an invalid Carbon expression [{$expression}].", previous: $exception);
                 }
             }
 
+            $invalidLocalTime = $hasTime && $gap !== null;
+            if ($invalidLocalTime) {
+                $value = $gap;
+            }
+
             $parts = [];
-            if ($hasDate && (! $hasTime || $expression === null || ! preg_match(self::CLOCK_EXPRESSION, $expression))) {
+            if ($hasDate && (! $hasTime || ! $timeOnly)) {
                 $parts['date'] = $value->toDateString();
             }
             if ($hasTime && (! $hasDate || $expression === null || ! $this->isDateOnly($expression, $parsed))) {
@@ -79,6 +88,7 @@ final class ShortcutResolver
                 'label' => $label,
                 'preview' => $preview === true && $previewLabel === $label ? null : $previewLabel,
                 'parts' => $parts,
+                ...($invalidLocalTime ? ['invalidLocalTime' => true] : []),
             ];
         }
 
@@ -154,10 +164,16 @@ final class ShortcutResolver
             );
     }
 
-    private function parse(string $expression, array $parsed, CarbonImmutable $now): CarbonImmutable
+    /** @return array{CarbonImmutable, ?CarbonImmutable} */
+    private function parse(string $expression, array $parsed, CarbonImmutable $now, bool $timeOnly): array
     {
         if (str_starts_with($expression, '@')) {
-            return CarbonImmutable::parse($expression)->setTimezone($now->getTimezone());
+            return [CarbonImmutable::parse($expression)->setTimezone($now->getTimezone()), null];
+        }
+
+        if ($timeOnly) {
+            // A standalone time has no day on which a DST gap can be determined.
+            return [$now->shiftTimezone('UTC')->modify($expression), null];
         }
 
         // modify() anchors relative and incomplete expressions, but ignores their timezone.
@@ -172,7 +188,37 @@ final class ShortcutResolver
             $base = $base->startOfDay();
         }
 
-        return $base->modify($expression)->setTimezone($now->getTimezone());
+        $value = $base->modify($expression);
+        $relative = $parsed['relative'] ?? [];
+        $hasClockShift = ($relative['hour'] ?? 0) || ($relative['minute'] ?? 0) || ($relative['second'] ?? 0);
+        $gap = null;
+        if (! $hasClockShift && $this->hasExplicitClock($expression, $parsed)) {
+            // Resolve the intended civil time on a clock that never advances for DST.
+            $wallTime = $base->shiftTimezone('UTC')->modify($expression);
+            if ($value->format('Y-m-d H:i:s') !== $wallTime->format('Y-m-d H:i:s')) {
+                $gap = $wallTime;
+            }
+        }
+
+        return [$value->setTimezone($now->getTimezone()), $gap];
+    }
+
+    private function hasExplicitClock(string $expression, array $parsed): bool
+    {
+        if ($parsed['hour'] === false) {
+            return false;
+        }
+
+        if ($parsed['hour'] || $parsed['minute'] || $parsed['second'] || $parsed['fraction']
+            || preg_match('/\bmidnight\b/i', $expression)) {
+            return true;
+        }
+
+        // Calendar words can set midnight implicitly. Only an explicit numeric clock
+        // conflicts with a second clock, so let timelib distinguish the two.
+        $probe = date_parse($expression.' 12:00');
+
+        return $probe['error_count'] || $probe['hour'] !== 12;
     }
 
     private function isDateOnly(string $expression, array $parsed): bool
@@ -183,17 +229,8 @@ final class ShortcutResolver
             return false;
         }
 
-        if ($parsed['hour'] !== false) {
-            if ($parsed['hour'] || $parsed['minute'] || $parsed['second'] || $parsed['fraction']) {
-                return false;
-            }
-
-            // Calendar words can set midnight implicitly. Only an explicit clock
-            // conflicts with a second clock, so let timelib distinguish the two.
-            $probe = date_parse($expression.' 12:00');
-            if ($probe['error_count'] || $probe['hour'] !== 12) {
-                return false;
-            }
+        if ($this->hasExplicitClock($expression, $parsed)) {
+            return false;
         }
 
         return $relative !== [] || $parsed['year'] !== false || $parsed['month'] !== false || $parsed['day'] !== false

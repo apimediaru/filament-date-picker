@@ -29,7 +29,7 @@
     @if ($hasDate)
         <input type="hidden" x-ref="minDate" value="{{ $min }}">
         <input type="hidden" x-ref="maxDate" value="{{ $max }}">
-        <input type="hidden" x-ref="disabledDates" value="{{ json_encode($field->getDisabledDates()) }}">
+        <input type="hidden" x-ref="disabledDates" value="{{ json_encode($options['disabledDates']) }}">
     @endif
     <x-filament::icon-button type="button" style="margin:0" color="gray"
         :icon="$hasDate ? 'heroicon-o-calendar-days' : 'heroicon-o-clock'"

@@ -11,6 +11,7 @@
         'zone' => $timezone,
         'min' => $min,
         'max' => $max,
+        'disabledDates' => $field->getDisabledDates(),
         'closeOnDateSelection' => $field->shouldCloseOnDateSelection(),
         'showDaysOutsideCurrentMonth' => $field->shouldShowDaysOutsideCurrentMonth(),
         'fixedWeekNumber' => $field->getFixedWeekNumber(),
@@ -25,7 +26,7 @@
     x-load
     x-load-src="{{ FilamentAsset::getAlpineComponentSrc('date-editor', 'apimediaru/filament-date-picker') }}"
     x-data="dateEditor({{ Js::from($options) }}, $wire.{{ $field->applyStateBindingModifiers("\$entangle('{$path}')") }})"
-    wire:key="{{ $field->getLivewireKey() }}.{{ md5(serialize([$options, $locked, $shortcuts, $field->getDisabledDates()])) }}"
+    wire:key="{{ $field->getLivewireKey() }}.{{ md5(serialize([$options, $locked, $shortcuts])) }}"
     {{ $field->getExtraAlpineAttributeBag()->class(['fi-date-editor']) }}
     style="display:flex;align-items:center;width:100%;min-width:0;padding-inline-end:.125rem"
 >

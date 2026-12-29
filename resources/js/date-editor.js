@@ -4,7 +4,7 @@ let calendarRegistered = false
 
 // Keep drafts as civil fields. Only Filament converts a complete timestamp to storage time.
 export default function dateEditor({
-    format, zone, steps, calendarSrc, wheelSrc, showDaysOutsideCurrentMonth, fixedWeekNumber, min, max, closeOnDateSelection,
+    format, zone, steps, calendarSrc, wheelSrc, showDaysOutsideCurrentMonth, fixedWeekNumber, min, max, disabledDates, closeOnDateSelection,
 }, value) {
     if (calendarSrc && !calendarRegistered) {
         window.Alpine.asyncData('filamentWheelCalendar', async () => {
@@ -82,30 +82,40 @@ export default function dateEditor({
                 && (shortcutTime === undefined || (this.timeChosen && shortcutTime === this.timeLabel))
         },
 
-        shortcutDay({ date: shortcutDate }) {
-            if (!date) return null
-            return shortcutDate === undefined ? this.getSelectedDate() : window.dayjs.utc(shortcutDate).locale(this.focusedDate?.locale())
+        shortcutDay(day) {
+            const parsed = window.dayjs.utc(day + 'T00:00:00Z')
+            return this.focusedDate ? parsed.locale(this.focusedDate.locale()) : parsed
         },
 
-        shortcutDisabled(shortcut, day = this.shortcutDay(shortcut)) {
-            if (day && (!day.isValid() || day.year() < 1 || day.year() > 9999 || this.dateIsDisabled(day))) return true
-            if (!time || (date && !day)) return false
+        selectionDisabled({ date: day = this.state, time: at = this.timeChosen ? this.timeLabel : null }, checkSteps = false) {
+            if (date && day) {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000-')
+                    || this.shortcutDay(day).format('YYYY-MM-DD') !== day || disabledDates.includes(day)
+                    || (min && day < min.slice(0, 10)) || (max && day > max.slice(0, 10))) return true
+            }
 
-            const at = shortcut.time ?? (this.timeChosen ? this.timeLabel : null)
-            if (!at) return false
-            if (day && isNonexistentTime(day.format('YYYY-MM-DD'), at)) return true
+            if (!time || !at) return false
+            if (checkSteps) {
+                const [hour, minute, second = 0] = at.split(':').map(Number)
+                if (hour % steps.H || minute % steps.i || (seconds && second % steps.s)) return true
+            }
+            if (date && !day) return false
+            if (day && isNonexistentTime(day, at)) return true
 
-            const stamp = (day ? day.format('YYYY-MM-DD') + ' ' : '') + (at.length === 5 ? at + ':00' : at)
+            const stamp = (day ? day + ' ' : '') + (at.length === 5 ? at + ':00' : at)
             const limit = bound => date ? bound : bound.slice(-8)
             return !!((min && stamp < limit(min)) || (max && stamp > limit(max)))
         },
 
-        applyShortcut(shortcut) {
-            const day = this.shortcutDay(shortcut)
-            if (this.shortcutDisabled(shortcut, day)) return
+        shortcutDisabled(shortcut, invalidLocalTime = false) {
+            return invalidLocalTime || this.selectionDisabled(shortcut, true)
+        },
+
+        applyShortcut(shortcut, invalidLocalTime) {
+            if (this.shortcutDisabled(shortcut, invalidLocalTime)) return
 
             this.monthCursor = this.yearCursor = null
-            this.focusedDate = day
+            this.focusedDate = this.shortcutDay(shortcut.date)
             this.pick(shortcut.date)
             if (closeOnDateSelection) this.closePanel(true)
         },
