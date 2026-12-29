@@ -46,10 +46,10 @@ final class LiveShortcutsTest extends TestCase
     }
 
     #[Test]
-    #[TestWith(['20:45', '2027-01-15', '2027-01-14', '2027-01-17'])]
-    #[TestWith(['21:15', '2027-01-16', '2027-01-15', '2027-01-18'])]
+    #[TestWith(['20:45', '2027-01-15', '2027-01-14', '2027-01-16', '2027-01-17'])]
+    #[TestWith(['21:15', '2027-01-16', '2027-01-15', '2027-01-17', '2027-01-18'])]
     public function relative_bounds_agree_with_shortcuts_and_form_validation_at_field_midnight(
-        string $utcClock, string $today, string $yesterday, string $afterTomorrow,
+        string $utcClock, string $today, string $yesterday, string $tomorrow, string $afterTomorrow,
     ): void {
         config(['app.timezone' => 'UTC']);
         $this->travelTo(Carbon::parse("2027-01-15 {$utcClock} UTC"));
@@ -61,12 +61,16 @@ final class LiveShortcutsTest extends TestCase
             $this->assertTrue($field->isShortcutDisabled($yesterdayAction));
 
             $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts', ['id' => $yesterdayAction['id']])
-                ->assertReturned(fn ($result) => $result['applied'] === null && $result['limits']['min'] === "{$today} 00:00:00")
+                ->assertReturned(fn ($result) => $result['applied'] === null
+                    && $result['limits']['min'] === "{$today} 00:00:00"
+                    && $result['limits']['max'] === "{$tomorrow} 23:59:59")
                 ->set("data.{$name}", $yesterday.$clock)
                 ->call('validateDates')->assertHasErrors(["data.{$name}" => 'after_or_equal'])
                 ->set("data.{$name}", $afterTomorrow.$clock)
                 ->call('validateDates')->assertHasErrors(["data.{$name}" => 'before_or_equal'])
                 ->set("data.{$name}", $today.$clock)
+                ->call('validateDates')->assertHasNoErrors()
+                ->set("data.{$name}", $tomorrow.$clock)
                 ->call('validateDates')->assertHasNoErrors();
         }
     }
