@@ -28,9 +28,18 @@ final class LiveShortcutsTest extends TestCase
         $field = $form->instance()->form->getComponent('deadline');
         $this->assertSame(['date' => '2027-01-15', 'time' => '21:00'], $field->getShortcuts()[0]['parts']);
 
+        $opened = [];
         $this->travelTo(Carbon::parse('2027-01-15 20:30 UTC'));
         $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts')
-            ->assertReturned(fn ($result) => $result['shortcuts'][0]['parts'] === ['date' => '2027-01-16', 'time' => '00:30'])
+            ->assertReturned(function ($result) use (&$opened) {
+                $opened = $result['shortcuts'][0];
+
+                return $opened['parts'] === ['date' => '2027-01-16', 'time' => '00:30'];
+            });
+
+        $this->travelTo(Carbon::parse('2027-01-15 21:05 UTC'));
+        $form->call('callSchemaComponentMethod', $field->getKey(), 'resolveLiveShortcuts', ['id' => $opened['id']])
+            ->assertReturned(fn ($result) => $result['applied']['parts'] === ['date' => '2027-01-16', 'time' => '01:05'])
             ->assertSet('data.deadline', null);
     }
 
@@ -100,6 +109,24 @@ final class LiveShortcutsTest extends TestCase
             ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', $click)
             ->assertReturned(['shortcuts' => [], 'applied' => null]);
     }
+
+    #[Test]
+    public function a_replacement_closure_on_the_same_source_line_cannot_reuse_an_identity(): void
+    {
+        $form = Livewire::test(LiveShortcutsForm::class)->set('data.phase', 'first closure');
+        $key = $form->instance()->form->getComponent('deadline')->getKey();
+        $id = null;
+        $form->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts')
+            ->assertReturned(function ($result) use (&$id) {
+                $id = $result['shortcuts'][0]['id'];
+
+                return $result['shortcuts'][0]['parts'] === ['time' => '08:00'];
+            });
+
+        $form->set('data.phase', 'second closure')
+            ->call('callSchemaComponentMethod', $key, 'resolveLiveShortcuts', ['id' => $id])
+            ->assertReturned(fn ($result) => $result['applied'] === null && $result['shortcuts'][0]['parts'] === ['time' => '09:00']);
+    }
 }
 
 final class LiveShortcutsForm extends Component implements HasSchemas
@@ -117,6 +144,7 @@ final class LiveShortcutsForm extends Component implements HasSchemas
                     $extend = fn (Carbon $date, Get $get) => $get('phase') === 'null' ? null : $date->addDay();
 
                     return match ($get('phase')) {
+                        'first closure', 'second closure' => [$get('phase') === 'first closure' ? fn () => '08:00' : fn () => '09:00'],
                         'reordered' => ['+01 hour', '+1 hour', 'Extend' => $extend],
                         'removed' => ['+01 hour'],
                         default => ['+1 hour', 'Extend' => $extend, '+01 hour'],

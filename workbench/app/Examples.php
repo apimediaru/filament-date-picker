@@ -59,7 +59,7 @@ final class Examples extends Page
                             'Через час' => '+1 hour',
                             'В 18:00' => '18:00',
                             'Продлить на день' => fn (Carbon $date) => $date->addDay(),
-                        ], live: true),
+                        ], live: true, preview: true),
                     DateTimePicker::make('meeting')->label('Шаг 5 минут')->minutesStep(5)
                         ->shortcuts([
                             'Завтра в 10:00' => 'tomorrow 10:00',
@@ -131,7 +131,8 @@ final class Examples extends Page
                         'В 10:00' => '10:00',
                         'В 18:00' => '18:00',
                         'Завтра в полночь' => 'tomorrow 00:00',
-                    ]),
+                        'Напоминание через один час' => '+1 hour',
+                    ], preview: true),
                 DateTimePicker::make('midnight')
                     ->label('Переход через полночь')
                     ->helperText('Проверьте, на какой день попадёт срок в UTC.')

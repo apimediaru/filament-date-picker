@@ -3,6 +3,7 @@
 namespace ApiMedia\FilamentDatePicker\Forms\Components;
 
 use ApiMedia\FilamentDatePicker\Support\ShortcutResolver;
+use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Closure;
 use DateTimeImmutable;
@@ -11,7 +12,9 @@ use DateTimeZone;
 use Filament\Support\Components\Attributes\Exposed;
 use InvalidArgumentException;
 use Livewire\Attributes\Renderless;
+use PhpToken;
 use ReflectionFunction;
+use SplFileObject;
 use Throwable;
 
 trait HasShortcuts
@@ -21,11 +24,17 @@ trait HasShortcuts
 
     protected bool|Closure $hasLiveShortcuts = false;
 
+    protected bool|string|Closure $shortcutPreview = false;
+
     /** @param array<array-key, string|DateTimeInterface|Closure|null>|Closure $shortcuts */
-    public function shortcuts(array|Closure $shortcuts, bool|Closure $live = false): static
-    {
+    public function shortcuts(
+        array|Closure $shortcuts,
+        bool|Closure $live = false,
+        bool|string|Closure $preview = false,
+    ): static {
         $this->shortcuts = $shortcuts;
         $this->hasLiveShortcuts = $live;
+        $this->shortcutPreview = $preview;
 
         return $this;
     }
@@ -63,7 +72,7 @@ trait HasShortcuts
         ];
     }
 
-    /** @return list<array{label: string, parts: array{date?: string, time?: string}, invalidLocalTime?: true}> */
+    /** @return list<array{id?: ?string, label: string, preview: ?string, parts: array{date?: string, time?: string}, invalidLocalTime?: true}> */
     public function getShortcuts(): array
     {
         return $this->resolveShortcuts(null, $this->hasLiveShortcuts());
@@ -97,6 +106,8 @@ trait HasShortcuts
             }
         }
 
+        $preview = $this->shortcutPreview;
+
         return (new ShortcutResolver(app()->getLocale()))->resolve(
             $shortcuts,
             $this->getName(),
@@ -104,6 +115,7 @@ trait HasShortcuts
             $this->hasDate(),
             $this->hasTime(),
             $this->hasSeconds(),
+            $preview instanceof Closure ? fn (Carbon $date) => $this->evaluate($preview, ['date' => $date]) : $preview,
             $ids,
         );
     }
@@ -112,6 +124,10 @@ trait HasShortcuts
     {
         if ($shortcut instanceof Closure) {
             $definition = new ReflectionFunction($shortcut);
+            if ($definition->isAnonymous() && ! $this->hasUniqueShortcutSource($definition)) {
+                return null;
+            }
+
             // Use the configured action, before its result changes with the clock or draft.
             $shortcut = [
                 $definition->getClosureCalledClass()?->getName(),
@@ -129,6 +145,21 @@ trait HasShortcuts
             // A definition that cannot be identified across requests cannot be applied safely.
             return null;
         }
+    }
+
+    private function hasUniqueShortcutSource(ReflectionFunction $definition): bool
+    {
+        $file = $definition->getFileName();
+        if ($file === false || ! is_readable($file)) {
+            return false;
+        }
+
+        // Reflection gives line numbers without columns for anonymous functions.
+        $source = new SplFileObject($file);
+        $source->seek($definition->getStartLine() - 1);
+        $tokens = PhpToken::tokenize('<?php '.$source->current());
+
+        return count(array_filter($tokens, static fn (PhpToken $token): bool => $token->is([T_FN, T_FUNCTION]))) === 1;
     }
 
     /**

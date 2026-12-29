@@ -91,14 +91,21 @@ test('live shortcuts send one request per open and click and keep the draft unti
     await type(page, 'reminder', '150120271215')
 
     const calls = []
+    const updates = []
     page.on('request', request => {
         if (request.method() !== 'POST') return
-        calls.push(...request.postDataJSON().components.flatMap(component => component.calls))
+        for (const component of request.postDataJSON().components) {
+            calls.push(...component.calls)
+            updates.push(component.updates)
+        }
     })
 
     await trigger.click()
     await expect.poll(() => calls.length, { timeout: 2000 }).toBe(1)
-    await button(picker, 'В 18:00').click()
+    const atSix = button(picker, 'В 18:00')
+    await expect(atSix).toHaveAccessibleDescription('18:00')
+    await atSix.click()
+    await expect(atSix).toHaveAttribute('aria-pressed', 'true')
     await expect(button(picker, '18:00')).toBeVisible()
     await button(picker, 'Продлить на день').click()
     await expect(button(picker, '16 янв. 2027')).toBeVisible()
@@ -106,6 +113,7 @@ test('live shortcuts send one request per open and click and keep the draft unti
     await button(picker, 'Отмена').click()
     await expect(input(page, 'reminder')).toHaveValue('15.01.2027 12:15')
     expect(calls.map(call => call.method)).toEqual(Array(3).fill('callSchemaComponentMethod'))
+    expect(updates.slice(1)).toEqual([{}, {}])
     expect(calls[2].params[2]).toEqual({
         id: expect.any(String),
         draft: { date: '2027-01-15', time: '18:00' },
@@ -221,12 +229,38 @@ test('time and day shortcuts can be combined from empty in either order', async 
         await button(picker, 'Открыть календарь').click()
         await button(picker, shortcuts[0]).click()
         await expect(button(picker, 'Готово')).toBeDisabled()
+        await expect(button(picker, shortcuts[0])).toHaveAttribute('aria-pressed', 'true')
+        await expect(button(picker, shortcuts[1])).toHaveAttribute('aria-pressed', 'false')
         await button(picker, shortcuts[1]).click()
+        for (const name of shortcuts) {
+            await expect(button(picker, name)).toHaveAttribute('aria-pressed', 'true')
+        }
         await expect(input(page, 'separate')).toHaveValue('')
         await button(picker, 'Готово').click()
         await expect(input(page, 'separate')).toHaveValue(dateLabel(tomorrow) + ' 18:00')
         await button(picker, 'Очистить').click()
     }
+})
+
+test('previews describe the keyboard control and matches follow manual input and static relative values', async ({ page }) => {
+    const renderedDay = await moscowRenderDate(page)
+    const tomorrow = new Date(Date.parse(renderedDay) + 86400000).toISOString().slice(0, 10)
+    await type(page, 'separate', dateLabel(tomorrow).replaceAll('.', '') + '0000')
+    await page.clock.setFixedTime(new Date('2030-01-15T12:00:00Z'))
+    const picker = field(page, 'separate')
+    await button(picker, 'Открыть календарь').click()
+    await expect(button(picker, 'Завтра')).toHaveAttribute('aria-pressed', 'true')
+    await expect(button(picker, 'Завтра в полночь')).toHaveAttribute('aria-pressed', 'true')
+    await expect(button(picker, 'В 18:00')).toHaveAttribute('aria-pressed', 'false')
+
+    const relative = button(picker, 'Напоминание через один час')
+    await expect(relative).toHaveAccessibleDescription(/\d{2}:\d{2}/)
+    const preview = await relative.getAttribute('aria-describedby')
+    await expect(picker.locator('[id="' + preview + '"]')).toBeVisible()
+    await relative.focus()
+    await relative.press('Enter')
+    await expect(relative).toHaveAttribute('aria-pressed', 'true')
+    await expect(picker.locator('.wheel-switch button').last()).toHaveText((await picker.locator('[id="' + preview + '"]').innerText()).slice(-5))
 })
 
 test('calendar shortcuts preserve time, explicit midnight replaces it, and dismissal keeps the confirmed value', async ({ page }) => {
@@ -298,6 +332,20 @@ test('dragging a column changes it independently and only Done commits the time'
 
 test.describe('touch', () => {
     test.use({ isMobile: true, hasTouch: true, viewport: { width: 360, height: 740 } })
+
+    test('a narrow touch picker shows previews and applies them with a tap', async ({ page }) => {
+        const picker = field(page, 'separate')
+        await button(picker, 'Открыть календарь').tap()
+        const tomorrow = button(picker, 'Завтра')
+        const evening = button(picker, 'В 18:00')
+        const previewId = await evening.getAttribute('aria-describedby')
+        await expect(picker.locator('[id="' + previewId + '"]')).toBeVisible()
+        expect((await tomorrow.boundingBox()).x).toBe((await evening.boundingBox()).x)
+        await tomorrow.tap()
+        await evening.tap()
+        await expect(tomorrow).toHaveAttribute('aria-pressed', 'true')
+        await expect(evening).toHaveAttribute('aria-pressed', 'true')
+    })
 
     test('native swipe scrolls minutes and keeps hours and seconds unchanged', async ({ page }) => {
         const picker = field(page, 'precise')

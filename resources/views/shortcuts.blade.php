@@ -1,39 +1,51 @@
 @if ($liveShortcuts ?? false)
     <div x-init="$watch('isPanelOpen', open => shortcutPanelChanged(open))">
-        <div role="group" aria-label="Быстрый выбор" x-show="shortcuts.length || shortcutPending"
+        <div class="fi-date-editor-shortcuts" role="group" aria-label="Быстрый выбор" x-show="shortcuts.length || shortcutPending"
             x-bind:aria-busy="shortcutPending"
-            x-bind:style="'--columns:' + ([2, 4].includes(shortcuts.length) ? 2 : 3)"
-            style="display:flex;flex-wrap:wrap;contain:inline-size;margin-top:.75rem;
-                --shortcut-gap:.375rem;gap:var(--shortcut-gap)">
+            x-bind:style="'--shortcut-columns:' + Math.max(1, Math.min(shortcuts.length, shortcuts.length === 4 || shortcuts.some(shortcut => shortcut.preview?.trim()) ? 2 : 3))">
             <template x-for="(shortcut, index) in shortcuts" x-bind:key="(shortcut.id ?? '') + ':' + index">
-                <x-filament::button size="sm" color="gray" type="button"
-                    style="flex:1 1 max-content;max-width:100%;min-height:2.25rem;padding-inline:.25rem;
-                        min-width:calc((100% + var(--shortcut-gap)) / var(--columns) - var(--shortcut-gap));
-                        white-space:normal;overflow-wrap:anywhere;text-wrap:balance"
+                <x-filament::button size="sm" color="primary" type="button"
                     x-bind:disabled="shortcutPending || !shortcut.id || (isPanelOpen && shortcutDisabled(shortcut.parts, shortcut.invalidLocalTime))"
+                    x-bind:aria-pressed="shortcutMatches(shortcut.parts).toString()"
+                    x-bind:aria-label="shortcut.label"
+                    x-bind:aria-describedby="shortcut.preview?.trim() ? {{ Js::from($id.'-shortcut-preview-') }} + index : null"
                     x-on:click="chooseShortcut(shortcut)"
-                ><span x-text="shortcut.label"></span></x-filament::button>
+                >
+                    <span>
+                        <span x-text="shortcut.label"></span>
+                        <span class="fi-date-editor-shortcut-preview" x-show="shortcut.preview?.trim()"
+                            x-bind:id="{{ Js::from($id.'-shortcut-preview-') }} + index" x-text="shortcut.preview"></span>
+                    </span>
+                </x-filament::button>
             </template>
-            @if ($liveShortcuts)
-                <x-filament::loading-indicator x-show="shortcutPending" role="status" aria-label="Обновление быстрых действий" class="fi-size-sm" />
-            @endif
+            <x-filament::loading-indicator x-show="shortcutPending" role="status" aria-label="Обновление быстрых действий" class="fi-size-sm" />
         </div>
-        @if ($liveShortcuts)
-            <div x-show="shortcutError" role="status">Не удалось обновить быстрые действия.</div>
-        @endif
+        <div x-show="shortcutError" role="status">Не удалось обновить быстрые действия.</div>
     </div>
 @elseif ($shortcuts)
-    <div role="group" aria-label="Быстрый выбор"
-        style="display:flex;flex-wrap:wrap;contain:inline-size;margin-top:.75rem;
-            --shortcut-gap:.375rem;gap:var(--shortcut-gap);--columns:{{ in_array(count($shortcuts), [2, 4]) ? 2 : 3 }}">
+    @php
+        $hasPreview = (bool) array_filter(array_column($shortcuts, 'preview'), 'filled');
+        $columns = $hasPreview || count($shortcuts) === 4 ? 2 : 3;
+    @endphp
+    <div class="fi-date-editor-shortcuts" role="group" aria-label="Быстрый выбор"
+        style="--shortcut-columns:{{ min($columns, count($shortcuts)) }}">
         @foreach ($shortcuts as $shortcut)
-            <x-filament::button size="sm" color="gray" type="button"
-                style="flex:1 1 max-content;max-width:100%;min-height:2.25rem;padding-inline:.25rem;
-                    min-width:calc((100% + var(--shortcut-gap)) / var(--columns) - var(--shortcut-gap));
-                    white-space:normal;overflow-wrap:anywhere;text-wrap:balance"
+            <x-filament::button size="sm" color="primary" type="button"
                 x-bind:disabled="isPanelOpen && shortcutDisabled({{ Js::from($shortcut['parts']) }}, {{ Js::from($shortcut['invalidLocalTime'] ?? false) }})"
+                x-bind:aria-pressed="shortcutMatches({{ Js::from($shortcut['parts']) }}).toString()"
                 x-on:click="applyShortcut({{ Js::from($shortcut['parts']) }}, {{ Js::from($shortcut['invalidLocalTime'] ?? false) }})"
-            >{{ $shortcut['label'] }}</x-filament::button>
+                :aria-label="$shortcut['label']"
+                :aria-describedby="filled($shortcut['preview']) ? $id.'-shortcut-preview-'.$loop->index : null"
+            >
+                <span>
+                    {{ $shortcut['label'] }}
+                    @if (filled($shortcut['preview']))
+                        <span class="fi-date-editor-shortcut-preview" id="{{ $id }}-shortcut-preview-{{ $loop->index }}">
+                            {{ $shortcut['preview'] }}
+                        </span>
+                    @endif
+                </span>
+            </x-filament::button>
         @endforeach
     </div>
 @endif
