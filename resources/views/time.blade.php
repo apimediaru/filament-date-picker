@@ -29,12 +29,14 @@
     @if ($hasDate)
         <input type="hidden" x-ref="minDate" value="{{ $min }}">
         <input type="hidden" x-ref="maxDate" value="{{ $max }}">
-        <input type="hidden" x-ref="disabledDates" value="{{ json_encode($field->getDisabledDates()) }}">
+        <input type="hidden" x-ref="disabledDates" value="{{ json_encode($options['disabledDates']) }}">
     @endif
     <x-filament::icon-button type="button" style="margin:0" color="gray"
         :icon="$hasDate ? 'heroicon-o-calendar-days' : 'heroicon-o-clock'"
         :label="$hasDate ? 'Открыть календарь' : 'Выбрать время'"
         :attributes="$field->getExtraTriggerAttributeBag()"
+        :loading-indicator="false"
+        wire:target.except="callSchemaComponentMethod"
         x-ref="button" aria-haspopup="dialog" aria-controls="{{ $id }}-wheels"
         x-bind:aria-expanded="isPanelOpen.toString()" x-on:click="isPanelOpen ? dismiss(true) : begin()"
     />
@@ -88,7 +90,8 @@
                 <button type="button" class="wheel-now" x-show="onTime" x-on:click="useNow()">Сейчас</button>
             @endif
             <button type="button" class="wheel-cancel" x-on:click="dismiss(true)">Отмена</button>
-            <x-filament::button type="button" size="sm" x-bind:disabled="!canApply" x-on:click="accept()">Готово</x-filament::button>
+            <x-filament::button type="button" size="sm" :loading-indicator="false" wire:target.except="callSchemaComponentMethod"
+                x-bind:disabled="!canApply" x-on:click="accept()">Готово</x-filament::button>
         </div>
     </div>
 </div>

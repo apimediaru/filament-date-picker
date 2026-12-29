@@ -3,19 +3,22 @@
 namespace ApiMedia\FilamentDatePicker\Forms\Components;
 
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Closure;
+use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Filament\Support\Enums\VerticalAlignment;
 use Filament\Support\Facades\FilamentTimezone;
 use InvalidArgumentException;
 
 trait HasDateEditor
 {
+    use HasShortcuts;
+
     protected bool|Closure $shouldShowDaysOutsideCurrentMonth = true;
 
     protected int|Closure|null $fixedWeekNumber = 6;
-
-    protected array|Closure $shortcuts = [];
 
     protected function setUp(): void
     {
@@ -29,6 +32,19 @@ trait HasDateEditor
             ->closeOnDateSelection()
             ->rule(fn (): string => 'date_format:'.$this->getInternalFormat(), fn (): bool => $this->usesEditor())
             ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                if (! is_string($value) || str_contains($value, "\0")) {
+                    return;
+                }
+
+                $format = $this->getInternalFormat();
+                $local = DateTimeImmutable::createFromFormat('!'.$format, $value, new DateTimeZone($this->editorTimezone()));
+
+                // PHP accepts DST gaps and advances the clock without a parse warning.
+                if ($local && DateTimeImmutable::getLastErrors() === false && $local->format($format) !== $value) {
+                    $fail('Такого местного времени нет. Выберите другое время.');
+                }
+            }, fn (): bool => $this->hasDate() && $this->hasTime() && $this->usesEditor())
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
                 if (is_string($value) && in_array(substr($value, 0, 10), $this->getDisabledDates(), true)) {
                     $fail('Эту дату выбрать нельзя.');
                 }
@@ -39,47 +55,39 @@ trait HasDateEditor
             ]);
     }
 
-    /**
-     * Days are relative to today in the field timezone. Omitted parts keep their value.
-     *
-     * @param  array<string, array{days?: int, time?: string}>|Closure  $shortcuts
-     */
-    public function shortcuts(array|Closure $shortcuts): static
-    {
-        $this->shortcuts = $shortcuts;
-
-        return $this;
-    }
-
-    /** @return array<string, array{days?: int, time?: string}> */
-    public function getShortcuts(): array
-    {
-        $shortcuts = $this->evaluate($this->shortcuts);
-
-        foreach ($shortcuts as $label => $shortcut) {
-            if (blank($label) || ! is_array($shortcut) || ! $shortcut || array_diff(array_keys($shortcut), ['days', 'time'])) {
-                throw new InvalidArgumentException('Each shortcut needs a label and a day offset or time.');
-            }
-
-            if (array_key_exists('days', $shortcut) && (! $this->hasDate() || ! is_int($shortcut['days']))) {
-                throw new InvalidArgumentException("Shortcut [{$label}] requires a date field and an integer day offset.");
-            }
-
-            if (array_key_exists('time', $shortcut)) {
-                $time = $shortcut['time'];
-                if (! $this->hasTime() || ! is_string($time) || ! preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/D', $time)
-                    || (! $this->hasSeconds() && strlen($time) > 5)) {
-                    throw new InvalidArgumentException("Shortcut [{$label}] requires a time field and a valid 24-hour time at the field precision.");
-                }
-            }
-        }
-
-        return $shortcuts;
-    }
-
     private function editorTimezone(): string
     {
         return $this->evaluate($this->timezone) ?? FilamentTimezone::get();
+    }
+
+    public function getMinDate(): ?string
+    {
+        return $this->usesEditor()
+            ? $this->getEditorDateLimit($this->evaluate($this->minDate), '00:00:00')
+            : parent::getMinDate();
+    }
+
+    public function getMaxDate(): ?string
+    {
+        return $this->usesEditor()
+            ? $this->getEditorDateLimit($this->evaluate($this->maxDate), '23:59:59')
+            : parent::getMaxDate();
+    }
+
+    private function getEditorDateLimit(CarbonInterface|string|null $date, string $dayBoundary): ?string
+    {
+        if (is_string($date) && filled($date) && CarbonImmutable::hasRelativeKeywords($date)) {
+            $zone = $this->editorTimezone();
+            $date = CarbonImmutable::parse($date, $zone)->setTimezone($zone)->format('Y-m-d H:i:s');
+        }
+
+        if ($this->hasTime() || blank($date)) {
+            return $date;
+        }
+
+        $day = $date instanceof CarbonInterface ? $date : CarbonImmutable::parse($date, 'UTC');
+
+        return $day->toDateString().' '.$dayBoundary;
     }
 
     /** @return array<DateTimeInterface|string> */
@@ -161,6 +169,11 @@ trait HasDateEditor
         return trim(($this->hasDate() ? 'Y-m-d' : '').($this->hasTime() ? ($this->hasSeconds() ? ' H:i:s' : ' H:i') : ''));
     }
 
+    private function getEditorSteps(): array
+    {
+        return ['H' => max(1, $this->getHoursStep()), 'i' => max(1, $this->getMinutesStep()), 's' => max(1, $this->getSecondsStep())];
+    }
+
     public function toEmbeddedHtml(): string
     {
         if (! $this->usesEditor()) {
@@ -170,8 +183,7 @@ trait HasDateEditor
         $html = view('filament-date-picker::editor', [
             'field' => $this,
             'timezone' => $this->editorTimezone(),
-            'min' => $this->getDateLimitForInput($this->getMinDate()),
-            'max' => $this->getDateLimitForInput($this->getMaxDate(), isMaximum: true),
+            ...$this->getShortcutLimits(),
         ])->render();
 
         return $this->wrapEmbeddedHtml(

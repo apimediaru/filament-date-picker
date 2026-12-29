@@ -37,18 +37,21 @@ final class DatePickerTest extends TestCase
     }
 
     #[Test]
-    public function shortcuts_are_optional_and_evaluated_for_each_field(): void
+    #[TestWith([DatePicker::class, 'January 16, 2027', ['date' => '2027-01-16']])]
+    #[TestWith([TimePicker::class, '10:00 AM', ['time' => '10:00']])]
+    #[TestWith([DateTimePicker::class, 'January 16, 2027 10:00 AM', ['date' => '2027-01-16', 'time' => '10:00']])]
+    public function shortcuts_keep_mixed_order_and_duplicate_labels(string $component, string $label, array $parts): void
     {
-        $picker = DateTimePicker::make('deadline');
+        config(['app.locale' => 'en']);
+        $this->travelTo(Carbon::parse('2027-01-15 23:30', 'Europe/Moscow'));
+        $picker = $component::make('deadline')->timezone('Europe/Moscow');
         $this->assertSame([], $picker->getShortcuts());
 
-        $shortcuts = [
-            'Вчера' => ['days' => -1],
-            'В полдень' => ['time' => '12:00'],
-            'Завтра в 10:00' => ['days' => 1, 'time' => '10:00'],
-        ];
-        $picker->shortcuts(fn (DateTimePicker $component) => $component->hasTime() ? $shortcuts : []);
-        $this->assertSame($shortcuts, $picker->getShortcuts());
+        $picker->shortcuts(fn () => ['tomorrow 10:00', $label => 'tomorrow 10:00', 'Last' => 'tomorrow 10:00']);
+        $this->assertSame([$label, $label, 'Last'], array_column($picker->getShortcuts(), 'label'));
+        $this->assertSame([$parts, $parts, $parts], array_column($picker->getShortcuts(), 'parts'));
+
+        $this->assertSame(['Replacement'], array_column($picker->shortcuts(['Replacement' => 'now'])->getShortcuts(), 'label'));
         $this->assertSame([], $picker->shortcuts([])->getShortcuts());
     }
 
@@ -57,9 +60,9 @@ final class DatePickerTest extends TestCase
     {
         Livewire::test(DatePickerForm::class)
             ->assertDontSee('Быстрый выбор')
-            ->set('shortcuts', ['Завтра в 10:00' => ['days' => 1, 'time' => '10:00']])
+            ->set('shortcuts', ['Завтра в 10:00' => 'tomorrow 10:00'])
             ->assertSee('Завтра в 10:00')
-            ->set('shortcuts', ['Вечером' => ['time' => '18:00']])
+            ->set('shortcuts', ['Вечером' => '18:00'])
             ->assertDontSee('Завтра в 10:00')
             ->assertSee('Вечером')
             ->set('shortcuts', [])
@@ -67,16 +70,64 @@ final class DatePickerTest extends TestCase
     }
 
     #[Test]
-    #[TestWith([DatePicker::class, ['time' => '10:00']])]
-    #[TestWith([TimePicker::class, ['days' => 1]])]
-    #[TestWith([DateTimePicker::class, ['time' => '24:00']])]
-    #[TestWith([DateTimePicker::class, ['days' => 1.5]])]
-    #[TestWith([DateTimePicker::class, ['day' => 1]])]
-    #[TestWith([DateTimePicker::class, []])]
-    public function invalid_shortcuts_are_rejected(string $component, array $shortcut): void
+    public function a_server_rerender_updates_the_snapshot_after_field_midnight(): void
+    {
+        $this->travelTo(Carbon::parse('2027-01-15 20:59', 'UTC'));
+        $form = Livewire::test(DatePickerForm::class)
+            ->set('shortcuts', ['today'])
+            ->assertSee('2027-01-15', false)
+            ->assertDontSee('2027-01-16', false);
+
+        $this->travelTo(Carbon::parse('2027-01-15 21:01', 'UTC'));
+        $form->call('$refresh')
+            ->assertSee('2027-01-16', false)
+            ->assertDontSee('2027-01-15', false);
+    }
+
+    #[Test]
+    #[TestWith(['today', ['date' => '2027-01-15']])]
+    #[TestWith(['tomorrow', ['date' => '2027-01-16']])]
+    #[TestWith(['+7 days', ['date' => '2027-01-22']])]
+    #[TestWith(['next friday', ['date' => '2027-01-22']])]
+    #[TestWith(['last day of next month', ['date' => '2027-02-28']])]
+    #[TestWith(['18:00', ['time' => '18:00']])]
+    #[TestWith(['now', ['date' => '2027-01-15', 'time' => '23:30']])]
+    #[TestWith(['+2 hours', ['date' => '2027-01-16', 'time' => '01:30']])]
+    #[TestWith(['tomorrow 00:00', ['date' => '2027-01-16', 'time' => '00:00']])]
+    #[TestWith(['tomorrow midnight', ['date' => '2027-01-16', 'time' => '00:00']])]
+    #[TestWith(['tomorrow 0000', ['date' => '2027-01-16', 'time' => '00:00']])]
+    #[TestWith(['2027-02-05', ['date' => '2027-02-05']])]
+    #[TestWith(['2027-02-05T00:00:00+05:00', ['date' => '2027-02-04', 'time' => '22:00']])]
+    #[TestWith(['+0 days', ['date' => '2027-01-15']])]
+    #[TestWith(['tomorrow +0 hours', ['date' => '2027-01-16', 'time' => '00:00']])]
+    #[TestWith(['+0hour', ['date' => '2027-01-15', 'time' => '23:30']])]
+    #[TestWith(['+0 hour', ['date' => '2027-01-15', 'time' => '23:30']])]
+    #[TestWith(['@0', ['date' => '1970-01-01', 'time' => '03:00']])]
+    #[TestWith(['@1', ['date' => '1970-01-01', 'time' => '03:00']])]
+    public function strings_resolve_only_the_parts_they_specify(string $expression, array $parts): void
+    {
+        $this->travelTo(Carbon::parse('2027-01-15 20:30', 'UTC'));
+        $form = Livewire::test(DatePickerForm::class, ['stored' => ['deadline' => '2027-01-20 15:45:00']]);
+        $form->assertSet('data.deadline', '2027-01-20 18:45');
+        $picker = $form->instance()->form->getComponent('deadline');
+        $this->assertSame([$parts], array_column($picker->shortcuts([$expression])->getShortcuts(), 'parts'));
+    }
+
+    #[Test]
+    #[TestWith(['Срок', ['days' => 1, 'time' => '10:00']])]
+    #[TestWith(['Time', ['time' => '18:00']])]
+    #[TestWith([0, '  '])]
+    #[TestWith([4, 'not a date'])]
+    #[TestWith([0, '2027-02-29'])]
+    #[TestWith(['Late', '24:00'])]
+    #[TestWith([0, '2027-01-00'])]
+    #[TestWith([' ', 'today'])]
+    public function invalid_shortcuts_identify_the_field_and_item(string|int $key, mixed $shortcut): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $component::make('value')->shortcuts(['Срок' => $shortcut])->getShortcuts();
+        $this->expectExceptionMessage("Shortcut [{$key}] for field [deadline]");
+
+        DateTimePicker::make('deadline')->shortcuts([$key => $shortcut])->getShortcuts();
     }
 
     #[Test]

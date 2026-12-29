@@ -4,8 +4,8 @@ let calendarRegistered = false
 
 // Keep drafts as civil fields. Only Filament converts a complete timestamp to storage time.
 export default function dateEditor({
-    format, zone, steps, calendarSrc, wheelSrc, showDaysOutsideCurrentMonth, fixedWeekNumber, min, max, closeOnDateSelection,
-}, value) {
+    format, zone, steps, calendarSrc, wheelSrc, showDaysOutsideCurrentMonth, fixedWeekNumber, min, max, disabledDates, closeOnDateSelection,
+}, value, shortcuts) {
     if (calendarSrc && !calendarRegistered) {
         window.Alpine.asyncData('filamentWheelCalendar', async () => {
             const [{ default: wheels }, { default: calendar }] = await Promise.all([import(wheelSrc), import(calendarSrc)])
@@ -30,8 +30,26 @@ export default function dateEditor({
     const clock = new Intl.DateTimeFormat('sv-SE', {
         timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
     })
+    const localTimestamp = date && time && new Intl.DateTimeFormat('sv-SE', {
+        timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    })
     const pad = n => String(n).padStart(2, '0')
     const draft = {}
+
+    function isNonexistentTime(day, at) {
+        const stamp = day + ' ' + (at.length === 5 ? at + ':00' : at)
+        const asUtc = value => Date.parse(value.replace(' ', 'T') + 'Z')
+        const formatLocal = instant => localTimestamp.format(instant).padStart(19, '0')
+        const wallTime = asUtc(stamp)
+        const dayMs = 86_400_000
+
+        // Try the offsets on either side of a transition. A gap has no matching instant.
+        return ![wallTime - dayMs, wallTime + dayMs].some(sample => {
+            const offset = asUtc(formatLocal(sample)) - sample
+            return Number.isFinite(offset) && formatLocal(wallTime - offset) === stamp
+        })
+    }
 
     function fill(pattern, values) {
         for (const token of pattern) {
@@ -47,6 +65,11 @@ export default function dateEditor({
         firstYear: 1,
         index: 0,
         buffer: '',
+        shortcuts,
+        shortcutLimits: { min, max, disabledDates, steps },
+        shortcutRequestVersion: 0,
+        shortcutPending: false,
+        shortcutRetry: false,
 
         init() {
             this.read(this.value)
@@ -59,29 +82,107 @@ export default function dateEditor({
             return clock.format(new Date())
         },
 
-        shortcutDay({ days }) {
-            if (!date) return null
-            return days === undefined ? this.getSelectedDate() : this.getToday().add(days, 'day')
+        shortcutMatches({ date: shortcutDate, time: shortcutTime }) {
+            return (shortcutDate === undefined || shortcutDate === this.selectedDay)
+                && (shortcutTime === undefined || (this.timeChosen && shortcutTime === this.timeLabel))
         },
 
-        shortcutDisabled(shortcut, day = this.shortcutDay(shortcut)) {
-            if (day && (!day.isValid() || day.year() < 1 || day.year() > 9999 || this.dateIsDisabled(day))) return true
-            if (!time || (date && !day)) return false
+        shortcutDay(day) {
+            const parsed = window.dayjs.utc(day + 'T00:00:00Z')
+            return this.focusedDate ? parsed.locale(this.focusedDate.locale()) : parsed
+        },
 
-            const at = shortcut.time ?? (this.timeChosen ? this.timeLabel : null)
-            if (!at) return false
-            const stamp = (day ? day.format('YYYY-MM-DD') + ' ' : '') + (at.length === 5 ? at + ':00' : at)
+        selectionDisabled({ date: day = this.state, time: at = this.timeChosen ? this.timeLabel : null }, checkSteps = false) {
+            const { min, max, disabledDates, steps: currentSteps = steps } = this.shortcutLimits
+            if (date && day) {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000-')
+                    || this.shortcutDay(day).format('YYYY-MM-DD') !== day || disabledDates.includes(day)
+                    || (min && day < min.slice(0, 10)) || (max && day > max.slice(0, 10))) return true
+            }
+
+            if (!time || !at) return false
+            if (checkSteps) {
+                const [hour, minute, second = 0] = at.split(':').map(Number)
+                if (hour % currentSteps.H || minute % currentSteps.i || (seconds && second % currentSteps.s)) return true
+            }
+            if (date && !day) return false
+            if (day && isNonexistentTime(day, at)) return true
+
+            const stamp = (day ? day + ' ' : '') + (at.length === 5 ? at + ':00' : at)
             const limit = bound => date ? bound : bound.slice(-8)
             return !!((min && stamp < limit(min)) || (max && stamp > limit(max)))
         },
 
-        applyShortcut(shortcut) {
-            const day = this.shortcutDay(shortcut)
-            if (this.shortcutDisabled(shortcut, day)) return
+        shortcutDisabled(shortcut, invalidLocalTime = false) {
+            return invalidLocalTime || this.selectionDisabled(shortcut, true)
+        },
+
+        shortcutDraft() {
+            return { date: this.state ?? null, time: this.timeChosen ? this.timeLabel : null }
+        },
+
+        shortcutDraftChanged() {
+            if (this.isPanelOpen) {
+                this.requestShortcuts()
+            } else {
+                this.shortcutRequestVersion++
+                this.shortcutPending = this.shortcutRetry = false
+            }
+        },
+
+        chooseShortcut(shortcut) {
+            if (!this.shortcutPending && shortcut.id && !this.shortcutDisabled(shortcut.parts, shortcut.invalidLocalTime)) {
+                this.requestShortcuts(shortcut.id)
+            }
+        },
+
+        async requestShortcuts(id = null) {
+            if (!this.isPanelOpen) return
+
+            const version = ++this.shortcutRequestVersion
+            const draft = this.shortcutDraft()
+            const isCurrent = () => {
+                const current = this.shortcutDraft()
+                return this.$root.isConnected && this.isPanelOpen && version === this.shortcutRequestVersion
+                    && current.date === draft.date && current.time === draft.time
+            }
+            this.shortcutPending = true
+            this.shortcutRetry = false
+
+            const args = { id, draft }
+            // Discard stale Livewire snapshots before they can sync the confirmed field value.
+            const stopIntercepting = this.$wire.$interceptMessage('callSchemaComponentMethod', ({ message, onSuccess, onError }) => {
+                if (!message.getActions().some(action => action.params[2] === args)) return
+
+                onSuccess(() => { if (!isCurrent()) message.cancel() })
+                onError(({ response, preventDefault }) => { if (response.status !== 419) preventDefault() })
+            })
+
+            try {
+                const result = await this.$callSchemaComponentMethod('resolveLiveShortcuts', args, { async: true, renderless: true })
+                if (!isCurrent()) return
+                if (!result) {
+                    this.shortcutRetry = id
+                    return
+                }
+
+                this.shortcuts = result.shortcuts
+                if (result.limits) this.shortcutLimits = result.limits
+                if (result.applied) this.applyShortcut(result.applied.parts, result.applied.invalidLocalTime)
+            } catch {
+                if (isCurrent()) this.shortcutRetry = id
+            } finally {
+                stopIntercepting()
+                if (version === this.shortcutRequestVersion) this.shortcutPending = false
+            }
+        },
+
+        applyShortcut(shortcut, invalidLocalTime) {
+            if (this.shortcutDisabled(shortcut, invalidLocalTime)) return
 
             this.monthCursor = this.yearCursor = null
-            this.focusedDate = day
-            this.pick(day.format('YYYY-MM-DD'))
+            this.focusedDate = this.shortcutDay(shortcut.date)
+            this.pick(shortcut.date)
             if (closeOnDateSelection) this.closePanel(true)
         },
 
@@ -160,15 +261,16 @@ export default function dateEditor({
                 && +d >= 1 && +d <= new Date(Date.UTC(+Y, +m, 0)).getUTCDate()
             this.selectedDay = validDay ? day : null
             const input = this.$refs.editor
-            const empty = this.serialize() === null
-            input.value = empty && document.activeElement !== input ? '' : [...format].map(t =>
+            const state = this.serialize()
+            input.value = state === null && document.activeElement !== input ? '' : [...format].map(t =>
                 mask[t] ? draft[t] + mask[t].slice(draft[t].length) : t
             ).join('')
             const incomplete = parts.some(({token}) => draft[token].length !== mask[token].length)
             const badTime = time && (+draft.H > 23 || +draft.i > 59 || (seconds && +draft.s > 59))
-            input.setCustomValidity(empty ? '' : incomplete ? 'Заполните поле полностью.'
+            input.setCustomValidity(state === null ? '' : incomplete ? 'Заполните поле полностью.'
                 : date && !validDay ? 'Такой даты нет. Проверьте день, месяц и год.'
-                : badTime ? 'Проверьте время.' : '')
+                : badTime ? 'Проверьте время.'
+                : date && time && isNonexistentTime(day, state.slice(11)) ? 'Такого местного времени нет. Выберите другое время.' : '')
         },
 
         update() {

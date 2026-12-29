@@ -4,6 +4,7 @@
     $id = $field->getId();
     $path = $field->getStatePath();
     $locked = $field->isDisabled() || $field->isReadOnly();
+    $liveShortcuts = ! $locked && $field->hasLiveShortcuts();
     $shortcuts = $locked ? [] : $field->getShortcuts();
     $format = $field->getDisplayFormat();
     $options = [
@@ -11,21 +12,26 @@
         'zone' => $timezone,
         'min' => $min,
         'max' => $max,
+        'disabledDates' => $disabledDates,
+        'liveShortcuts' => $liveShortcuts,
         'closeOnDateSelection' => $field->shouldCloseOnDateSelection(),
         'showDaysOutsideCurrentMonth' => $field->shouldShowDaysOutsideCurrentMonth(),
         'fixedWeekNumber' => $field->getFixedWeekNumber(),
         'firstDayOfWeek' => $field->getFirstDayOfWeek(),
-        'steps' => ['H' => max(1, $field->getHoursStep()), 'i' => max(1, $field->getMinutesStep()), 's' => max(1, $field->getSecondsStep())],
+        'steps' => $steps,
         'wheelSrc' => $field->hasTime() ? FilamentAsset::getAlpineComponentSrc('time-wheels', 'apimediaru/filament-date-picker') : null,
         'calendarSrc' => $field->hasTime() && $field->hasDate() ? FilamentAsset::getAlpineComponentSrc('date-time-picker', 'filament/forms') : null,
     ];
+    // A render caused by a dirty form field can arrive during an open shortcut request.
+    // Keep the live editor mounted while its action results are refreshed separately.
+    $editorKey = md5(serialize([$options, $locked, $liveShortcuts ? [] : $shortcuts]));
 @endphp
 
 <div
     x-load
     x-load-src="{{ FilamentAsset::getAlpineComponentSrc('date-editor', 'apimediaru/filament-date-picker') }}"
-    x-data="dateEditor({{ Js::from($options) }}, $wire.{{ $field->applyStateBindingModifiers("\$entangle('{$path}')") }})"
-    wire:key="{{ $field->getLivewireKey() }}.{{ md5(serialize([$options, $locked, $shortcuts, $field->getDisabledDates()])) }}"
+    x-data="dateEditor({{ Js::from($options) }}, $wire.{{ $field->applyStateBindingModifiers("\$entangle('{$path}')") }}, {{ Js::from($liveShortcuts ? $shortcuts : []) }})"
+    wire:key="{{ $field->getLivewireKey() }}.{{ $editorKey }}"
     {{ $field->getExtraAlpineAttributeBag()->class(['fi-date-editor']) }}
     style="display:flex;align-items:center;width:100%;min-width:0;padding-inline-end:.125rem"
 >

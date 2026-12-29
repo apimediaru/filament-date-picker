@@ -22,9 +22,10 @@
 >
     <input type="hidden" x-ref="minDate" value="{{ $min }}">
     <input type="hidden" x-ref="maxDate" value="{{ $max }}">
-    <input type="hidden" x-ref="disabledDates" value="{{ json_encode($field->getDisabledDates()) }}">
+    <input type="hidden" x-ref="disabledDates" value="{{ json_encode($options['disabledDates']) }}">
     <x-filament::icon-button
         style="margin:0" type="button" icon="heroicon-o-calendar-days" color="gray" label="Открыть календарь"
+        :loading-indicator="false" wire:target.except="callSchemaComponentMethod"
         x-ref="button" aria-haspopup="dialog" aria-controls="{{ $id }}-calendar"
         x-bind:aria-expanded="isPanelOpen.toString()"
         x-on:click="
