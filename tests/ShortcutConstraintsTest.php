@@ -97,6 +97,19 @@ final class ShortcutConstraintsTest extends TestCase
     }
 
     #[Test]
+    public function closure_results_use_the_same_gap_and_step_rules(): void
+    {
+        $picker = DateTimePicker::make('deadline')->timezone('Europe/Berlin')->minutesStep(15)
+            ->shortcuts([
+                fn () => '2027-03-28 02:30',
+                fn () => Carbon::parse('2027-03-28 01:30', 'UTC'),
+                fn () => Carbon::parse('2027-03-28 01:31', 'UTC'),
+            ]);
+
+        $this->assertSame([true, false, true], array_map($picker->isShortcutDisabled(...), $picker->getShortcuts()));
+    }
+
+    #[Test]
     public function time_only_shortcuts_validate_each_step_and_truncate_hidden_seconds(): void
     {
         $picker = TimePicker::make('clock')->seconds()->hoursStep(2)->minutesStep(15)->secondsStep(10)
