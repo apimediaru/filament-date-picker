@@ -128,6 +128,28 @@ test('date shortcuts stay fixed across Moscow midnight without Livewire requests
     expect(requests).toEqual([])
 })
 
+test('the Workbench priority controls available deadlines and previews the date selected for extension', async ({ page }) => {
+    const picker = field(page, 'priority_deadline')
+    const trigger = button(picker, 'Открыть календарь')
+    await type(page, 'priority_deadline', '150120272330')
+    await trigger.click()
+    const extend = button(picker, 'Продлить выбранный срок на один день')
+    await expect(extend).toHaveAccessibleDescription('16.01.2027, 23:30')
+    await expect(button(picker, 'Через 30 минут')).toHaveCount(0)
+    await button(picker, 'Отмена').click()
+
+    await page.getByLabel('Приоритет', { exact: true }).selectOption('urgent')
+    await trigger.click()
+    await expect(button(picker, 'Через 30 минут')).toBeEnabled()
+    await extend.focus()
+    await page.keyboard.press('Enter')
+    await expect(extend).toHaveAccessibleDescription('17.01.2027, 23:30')
+    await button(picker, 'Готово').click()
+    await expect(input(page, 'priority_deadline')).toHaveValue('16.01.2027 23:30')
+    await button(page, 'Проверить значения').click()
+    await expect(page.locator('.demo-result dd')).toHaveText('2027-01-16 20:30:00')
+})
+
 test('live shortcuts send one request per open and click and keep the draft until confirmation', async ({ page }) => {
     const { picker, trigger } = await openReminderExample(page)
 
@@ -436,7 +458,7 @@ test('time and day shortcuts can be combined from empty in either order', async 
     }
 })
 
-test('previews describe the keyboard control and matches follow manual input and static relative values', async ({ page }) => {
+test('previews describe the keyboard control and matches follow manual input and a static two-hour shift', async ({ page }) => {
     const renderedDay = await moscowRenderDate(page)
     const tomorrow = new Date(Date.parse(renderedDay) + 86400000).toISOString().slice(0, 10)
     await type(page, 'separate', dateLabel(tomorrow).replaceAll('.', '') + '0000')
@@ -447,7 +469,7 @@ test('previews describe the keyboard control and matches follow manual input and
     await expect(button(picker, 'Завтра в полночь')).toHaveAttribute('aria-pressed', 'true')
     await expect(button(picker, 'В 18:00')).toHaveAttribute('aria-pressed', 'false')
 
-    const relative = button(picker, 'Напоминание через один час')
+    const relative = button(picker, 'Напоминание через два часа')
     await expect(relative).toHaveAccessibleDescription(/\d{2}:\d{2}/)
     const preview = await relative.getAttribute('aria-describedby')
     await expect(picker.locator('[id="' + preview + '"]')).toBeVisible()

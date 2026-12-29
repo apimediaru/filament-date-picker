@@ -6,8 +6,10 @@ use ApiMedia\FilamentDatePicker\Forms\Components\DatePicker;
 use ApiMedia\FilamentDatePicker\Forms\Components\DateTimePicker;
 use ApiMedia\FilamentDatePicker\Forms\Components\TimePicker;
 use Carbon\Carbon;
+use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Facades\FilamentTimezone;
 use Livewire\Attributes\Locked;
@@ -113,7 +115,7 @@ final class Examples extends Page
                         'Послезавтра' => '+2 days',
                         'Через неделю' => '+7 days',
                         'Через восемь дней' => '+8 days',
-                    ]),
+                    ], preview: 'd.m.Y'),
             ]),
             Section::make('Дата и время')->icon('heroicon-o-calendar')->schema([
                 DateTimePicker::make('combined')
@@ -133,7 +135,7 @@ final class Examples extends Page
                         'В 10:00' => '10:00',
                         'В 18:00' => '18:00',
                         'Завтра в полночь' => 'tomorrow 00:00',
-                        'Напоминание через один час' => '+1 hour',
+                        'Напоминание через два часа' => '+2 hours',
                     ], preview: true),
                 DateTimePicker::make('midnight')
                     ->label('Переход через полночь')
@@ -170,6 +172,31 @@ final class Examples extends Page
                         '23:59:59',
                     ]),
             ]),
+            Section::make('Срок по приоритету')
+                ->columnSpanFull()
+                ->columns(['md' => 2])
+                ->schema([
+                    Select::make('priority')
+                        ->label('Приоритет')
+                        ->options(['normal' => 'Обычный', 'urgent' => 'Срочный'])
+                        ->default('normal')
+                        ->selectablePlaceholder(false)
+                        ->live()
+                        ->dehydrated(false),
+                    DateTimePicker::make('priority_deadline')
+                        ->label('Срок задачи')
+                        ->helperText('Для срочной задачи доступен срок через 30 минут. Продление учитывает выбор в открытой панели.')
+                        ->format('Y-m-d H:i:s')
+                        ->shortcuts(
+                            fn (Get $get) => [
+                                'Завтра в 10:00' => 'tomorrow 10:00',
+                                'Продлить выбранный срок на один день' => fn (Carbon $date) => $date->addDay(),
+                                'Через 30 минут' => $get('priority') === 'urgent' ? '+30 minutes' : null,
+                            ],
+                            live: true,
+                            preview: fn (Carbon $date) => $date->translatedFormat('d.m.Y, H:i'),
+                        ),
+                ]),
         ]);
     }
 
