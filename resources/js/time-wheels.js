@@ -69,12 +69,12 @@ export default function timeWheels(steps, zone, calendar = null, locale = null) 
             return this.state ? this.getSelectedDate().format('D MMM YYYY') : 'Дата'
         },
         get timeLabel() { return tokens.map(t => pad(this.digits[t])).join(':') },
-        get canApply() { return this.timeChosen && (!calendar || !!this.state) && !this.shortcutDisabled({ time: this.timeLabel }) },
+        get canApply() { return this.timeChosen && (!calendar || !!this.state) && !this.selectionDisabled({ time: this.timeLabel }) },
         getToday() { return window.dayjs.utc(this.today()).locale(locale) },
         begin() {
             const raw = this.value ?? ''
             const parts = raw.split(' ')
-            this.state = calendar && /^\d{4}-\d{2}-\d{2}$/.test(parts[0]) && window.dayjs.utc(parts[0]).format('YYYY-MM-DD') === parts[0]
+            this.state = calendar && /^\d{4}-\d{2}-\d{2}$/.test(parts[0]) && this.shortcutDay(parts[0]).format('YYYY-MM-DD') === parts[0]
                 ? parts[0] : null
             const time = (parts[calendar ? 1 : 0] ?? '').split(':')
             this.digits = now()
@@ -133,10 +133,10 @@ export default function timeWheels(steps, zone, calendar = null, locale = null) 
             this.state = day.format('YYYY-MM-DD')
             this.showTime()
         },
-        applyShortcut(shortcut) {
-            if (this.shortcutDisabled(shortcut)) return
+        applyShortcut(shortcut, invalidLocalTime) {
+            if (this.shortcutDisabled(shortcut, invalidLocalTime)) return
             if (shortcut.date) {
-                this.focusedDate = this.shortcutDay(shortcut)
+                this.focusedDate = this.shortcutDay(shortcut.date)
                 this.state = shortcut.date
             }
             if (shortcut.time) {

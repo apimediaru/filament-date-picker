@@ -117,6 +117,72 @@ test('a Moscow DST gap blocks a time shortcut and rejects typed input', async ({
     await expect(editor).toHaveJSProperty('validationMessage', '')
 })
 
+test('date and time shortcuts remain visible at and outside their field limits', async ({ page }) => {
+    const date = field(page, 'limited')
+    await button(date, 'Открыть календарь').click()
+    for (const label of ['Вчера', 'Послезавтра', 'Через восемь дней']) {
+        await expect(button(date, label)).toBeVisible()
+        await expect(button(date, label)).toBeDisabled()
+    }
+    await expect(button(date, 'Сегодня')).toBeEnabled()
+    await expect(button(date, 'Через неделю')).toBeEnabled()
+    await button(date, 'Открыть календарь').press('Escape')
+
+    const time = field(page, 'quarter')
+    await button(time, 'Выбрать время').click()
+    for (const label of ['08:45', '18:00', '12:01']) {
+        await expect(button(time, label)).toBeVisible()
+        await expect(button(time, label)).toBeDisabled()
+    }
+    await expect(button(time, '09:15')).toBeEnabled()
+    await button(time, '17:45').click()
+    await button(time, 'Готово').click()
+    await expect(input(page, 'quarter')).toHaveValue('17:45')
+})
+
+test('Berlin deadline shortcuts recheck gaps and limits in either selection order', async ({ page }) => {
+    await page.goto('/examples?wheels=1')
+    const picker = field(page, 'berlin')
+    const open = button(picker, 'Открыть календарь')
+    const day = button(picker, '28 марта')
+    const gap = button(picker, 'В 02:30')
+    const early = button(picker, 'В 01:15')
+    const done = button(picker, 'Готово')
+    const editor = input(page, 'berlin')
+
+    await open.click()
+    await expect(button(picker, '28 марта в 02:30')).toBeVisible()
+    await expect(button(picker, '28 марта в 02:30')).toBeDisabled()
+    await expect(button(picker, '29 марта')).toBeDisabled()
+    await expect(gap).toBeEnabled()
+    await expect(early).toBeEnabled()
+    await day.click()
+    await expect(gap).toBeDisabled()
+    await expect(early).toBeDisabled()
+    // Dispatch even though the browser would block a normal click.
+    await gap.dispatchEvent('click')
+    await expect(button(picker, 'Время')).toBeVisible()
+    await expect(done).toBeDisabled()
+    await expect(editor).toHaveValue('')
+    await button(picker, 'Отмена').click()
+
+    for (const blockedTime of [gap, early]) {
+        await open.click()
+        await blockedTime.click()
+        await expect(day).toBeDisabled()
+        await day.dispatchEvent('click')
+        await expect(button(picker, 'Дата')).toBeVisible()
+        await expect(done).toBeDisabled()
+        await button(picker, 'В 03:30').click()
+        await expect(day).toBeEnabled()
+        await day.click()
+        await expect(editor).toHaveValue('')
+        await done.click()
+        await expect(editor).toHaveValue('28.03.2027 03:30')
+        await button(picker, 'Очистить').click()
+    }
+})
+
 test('time and day shortcuts can be combined from empty in either order', async ({ page }) => {
     const renderedDay = await moscowRenderDate(page)
     const tomorrow = new Date(Date.parse(renderedDay) + 86400000).toISOString().slice(0, 10)
