@@ -3,12 +3,18 @@
 namespace ApiMedia\FilamentDatePicker\Support;
 
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Carbon\CarbonInterval;
 use Carbon\CarbonTimeZone;
 use Exception;
 use InvalidArgumentException;
 
 final class ShortcutResolver
 {
+    private const CLOCK_EXPRESSION = '/^\d{2}:\d{2}(?::\d{2})?$/D';
+
+    public function __construct(private readonly string $locale) {}
+
     /** @return list<array{label: string, parts: array{date?: string, time?: string}, invalidLocalTime?: true}> */
     public function resolve(array $shortcuts, string $field, CarbonImmutable $now, bool $hasDate, bool $hasTime, bool $hasSeconds): array
     {
@@ -28,7 +34,7 @@ final class ShortcutResolver
                 throw new InvalidArgumentException("{$error} has an invalid Carbon expression [{$expression}].");
             }
 
-            $timeOnly = preg_match('/^\d{2}:\d{2}(?::\d{2})?$/D', $expression) === 1;
+            $timeOnly = preg_match(self::CLOCK_EXPRESSION, $expression) === 1;
             try {
                 [$value, $gap] = $this->parse($expression, $parsed, $now, $timeOnly);
             } catch (Exception $exception) {
@@ -48,13 +54,54 @@ final class ShortcutResolver
                 $parts['time'] = $value->format($hasSeconds ? 'H:i:s' : 'H:i');
             }
             $resolved[] = [
-                'label' => is_string($key) ? $key : implode(' ', $parts),
+                'label' => is_string($key) ? $key : $this->automaticLabel($expression, $value, $parts, $hasSeconds),
                 'parts' => $parts,
                 ...($invalidLocalTime ? ['invalidLocalTime' => true] : []),
             ];
         }
 
         return $resolved;
+    }
+
+    private function automaticLabel(?string $expression, CarbonImmutable $value, array $parts, bool $hasSeconds): string
+    {
+        $word = strtolower($expression ?? '');
+        if (in_array($word, ['today', 'tomorrow', 'yesterday'], true)) {
+            $label = $value->locale($this->locale)->getTranslationMessage("diff_{$word}");
+            if ($label !== null) {
+                return rtrim($label, ',');
+            }
+        }
+
+        if (preg_match('/^([+-]?)\s*(\d+)\s*(year|month|week|day|hour|minute|second|min|sec)s?(\s+ago)?$/D', $word, $shift)) {
+            $unit = match ($shift[3]) {
+                'min' => 'minute',
+                'sec' => 'second',
+                default => $shift[3],
+            };
+            $interval = CarbonInterval::fromString("{$shift[2]} {$unit}")->locale($this->locale);
+            $interval->invert = (int) (($shift[1] !== '-') !== isset($shift[4]));
+
+            return $interval->forHumans([
+                'syntax' => CarbonInterface::DIFF_RELATIVE_TO_NOW,
+                'minimumUnit' => $unit,
+                'options' => 0,
+            ]);
+        }
+
+        if (isset($parts['time']) && preg_match(self::CLOCK_EXPRESSION, $word)) {
+            return $parts['time'];
+        }
+
+        $format = [];
+        if (isset($parts['date'])) {
+            $format[] = 'LL';
+        }
+        if (isset($parts['time'])) {
+            $format[] = $hasSeconds ? 'LTS' : 'LT';
+        }
+
+        return $value->locale($this->locale)->isoFormat(implode(' ', $format));
     }
 
     private function hasInvalidDateOrTime(array $parsed, CarbonImmutable $now): bool
